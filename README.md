@@ -192,6 +192,10 @@ and batch sizes are checked on startup: an impossible value stops the service wi
 dashboard **Settings** page and stored in the database — no `appsettings` edit, no restart.
 The `Notifications` section of `appsettings` is still honoured as a seed/fallback.
 
+The daily digest goes out once per local day during the chosen hour. If no channel accepts it, the Worker
+retries every 10 minutes until the hour is over. E-mail needs STARTTLS or a plain connection (usually port
+587); implicit TLS on port 465 is not supported.
+
 **Security & integrations.** GeoIP database paths, URLhaus / VirusTotal / AbuseIPDB keys and
 score thresholds, the daily-digest schedule and every background-scan parameter are stored
 in the database and edited from the **Settings** page (or `GET`/`PUT /api/security/settings`).

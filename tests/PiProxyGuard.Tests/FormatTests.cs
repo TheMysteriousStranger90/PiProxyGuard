@@ -36,6 +36,16 @@ public class FormatTests
     public void Ago_never_returns_negative_for_future_timestamps() =>
         Assert.Equal("just now", Format.Ago(DateTime.UtcNow.AddMinutes(5)));
 
+    [Theory]
+    [InlineData(-5, "expiring")]
+    [InlineData(0.5, "in less than 1 min")]
+    [InlineData(5.2, "in 5 min")]
+    [InlineData(3 * 60 - 0.5, "in 3 h")]
+    [InlineData(24 * 60 - 0.5, "in 1 d")]
+    [InlineData(49 * 60, "in 2 d")]
+    public void Until_describes_the_remaining_time(double minutes, string expected) =>
+        Assert.Equal(expected, Format.Until(DateTime.UtcNow.AddMinutes(minutes)));
+
     [Fact]
     public void MutationResult_helpers_set_flags()
     {

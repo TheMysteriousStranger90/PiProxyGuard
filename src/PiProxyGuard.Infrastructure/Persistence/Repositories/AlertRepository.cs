@@ -34,4 +34,16 @@ public class AlertRepository : Repository<SuspiciousActivityAlert>, IAlertReposi
 
     public async Task<int> GetOpenAlertCountAsync(CancellationToken cancellationToken = default) =>
         await Set.CountAsync(a => !a.IsAcknowledged, cancellationToken);
+
+    public async Task<IReadOnlyList<AlertTypeCount>> GetOpenAlertCountsByTypeAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var rows = await Set.Where(a => !a.IsAcknowledged)
+            .GroupBy(a => a.Type)
+            .Select(g => new { Type = g.Key, Count = g.Count() })
+            .OrderByDescending(x => x.Count)
+            .ToListAsync(cancellationToken);
+
+        return rows.ConvertAll(x => new AlertTypeCount(x.Type, x.Count));
+    }
 }

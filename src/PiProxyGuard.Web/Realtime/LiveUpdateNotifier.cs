@@ -11,6 +11,11 @@ namespace PiProxyGuard.Web.Realtime;
 /// </summary>
 public sealed class LiveUpdateNotifier
 {
+    private int _hubClients;
+
+    /// <summary>True while a dashboard page or an external hub client is connected.</summary>
+    public bool HasListeners => DataChanged is not null || AlertRaised is not null || Volatile.Read(ref _hubClients) > 0;
+
     /// <summary>Raised once for every newly detected alert.</summary>
     public event Action<AlertDto>? AlertRaised;
 
@@ -20,4 +25,8 @@ public sealed class LiveUpdateNotifier
     public void RaiseAlert(AlertDto alert) => AlertRaised?.Invoke(alert);
 
     public void RaiseDataChanged() => DataChanged?.Invoke();
+
+    internal void HubClientConnected() => Interlocked.Increment(ref _hubClients);
+
+    internal void HubClientDisconnected() => Interlocked.Decrement(ref _hubClients);
 }

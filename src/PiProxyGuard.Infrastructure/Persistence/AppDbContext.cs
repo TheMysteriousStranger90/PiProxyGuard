@@ -15,6 +15,7 @@ public class AppDbContext : DbContext
     public DbSet<TunneledDomain> TunneledDomains => Set<TunneledDomain>();
     public DbSet<SuspiciousActivityAlert> Alerts => Set<SuspiciousActivityAlert>();
     public DbSet<LogIngestionState> IngestionStates => Set<LogIngestionState>();
+    public DbSet<JobState> JobStates => Set<JobState>();
     public DbSet<NotificationSetting> NotificationSettings => Set<NotificationSetting>();
     public DbSet<SecuritySetting> SecuritySettings => Set<SecuritySetting>();
 
@@ -69,6 +70,12 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<LogIngestionState>(builder =>
         {
             builder.Property(e => e.FilePath).HasMaxLength(1024);
+        });
+
+        modelBuilder.Entity<JobState>(builder =>
+        {
+            builder.Property(e => e.Name).HasMaxLength(100);
+            builder.HasIndex(e => e.Name).IsUnique();
         });
 
         modelBuilder.Entity<NotificationSetting>(builder =>

@@ -20,6 +20,7 @@ public class UnitOfWork : IUnitOfWork
     private ITunneledDomainRepository? _tunneledDomains;
     private IAlertRepository? _alerts;
     private ILogIngestionStateRepository? _ingestionStates;
+    private IJobStateRepository? _jobStates;
 
     public UnitOfWork(AppDbContext dbContext) => _dbContext = dbContext;
 
@@ -35,6 +36,8 @@ public class UnitOfWork : IUnitOfWork
 
     public ILogIngestionStateRepository IngestionStates =>
         _ingestionStates ??= new LogIngestionStateRepository(_dbContext);
+
+    public IJobStateRepository JobStates => _jobStates ??= new JobStateRepository(_dbContext);
 
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
         _dbContext.SaveChangesAsync(cancellationToken);

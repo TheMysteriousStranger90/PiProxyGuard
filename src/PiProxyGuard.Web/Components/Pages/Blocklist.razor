@@ -59,7 +59,7 @@
                         <td class="ellipsis">@item.Domain</td>
                         <td><span class="badge src-@item.Source.ToLowerInvariant()">@item.Source</span></td>
                         <td class="ellipsis muted">@(string.IsNullOrEmpty(item.Reason) ? "—" : item.Reason)</td>
-                        <td class="muted">@(item.ExpiresAtUtc is { } exp ? Format.Ago(exp).Replace("ago", "left") : "never")</td>
+                        <td class="muted" title="@(item.ExpiresAtUtc is { } at ? Format.Timestamp(at) : null)">@(item.ExpiresAtUtc is { } exp ? Format.Until(exp) : "never")</td>
                         <td class="num">
                             <button type="button" class="btn ghost danger" @onclick="() => RemoveAsync(item.Id)" disabled="@_busy">Remove</button>
                         </td>

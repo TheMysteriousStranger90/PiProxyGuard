@@ -4,6 +4,7 @@ using Microsoft.Data.Sqlite;
 using PiProxyGuard.Api.Contracts;
 using PiProxyGuard.Domain.Entities;
 using PiProxyGuard.Domain.Enums;
+using PiProxyGuard.Infrastructure;
 using Xunit;
 
 namespace PiProxyGuard.Tests.Integration;
@@ -110,6 +111,7 @@ public sealed class ReadEndpointTests : IClassFixture<ReadEndpointTests.SeededAp
 
         Assert.Contains("<h1", html, StringComparison.Ordinal);
         Assert.Contains("_framework/blazor.web.js", html, StringComparison.Ordinal);
+        Assert.Contains($"v{AppVersion.Current}<", html, StringComparison.Ordinal);
     }
 
     [Theory]

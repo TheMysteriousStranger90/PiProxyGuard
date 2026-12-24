@@ -24,6 +24,9 @@ public class EmailNotificationSender : INotificationSender
         _logger = logger;
     }
 
+    /// <summary>How long one mail may take; a silent server would otherwise block the caller for good.</summary>
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(30);
+
     public string Channel => "Email";
 
     public bool IsEnabled => _settings.Current.EmailConfigured;
@@ -64,8 +67,19 @@ public class EmailNotificationSender : INotificationSender
                 client.Credentials = new NetworkCredential(snapshot.EmailUsername, snapshot.EmailPassword);
             }
 
-            await client.SendMailAsync(mail, cancellationToken).ConfigureAwait(false);
+            // WaitAsync enforces the limit even while SmtpClient does not react to the
+            // token, e.g. when it waits for a greeting that never comes.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(Timeout);
+            await client.SendMailAsync(mail, timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
             return true;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(
+                "The mail server {Host}:{Port} did not answer within {Seconds} s (port 465 is not supported, use 587)",
+                snapshot.EmailHost, snapshot.EmailPort, Timeout.TotalSeconds);
+            return false;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

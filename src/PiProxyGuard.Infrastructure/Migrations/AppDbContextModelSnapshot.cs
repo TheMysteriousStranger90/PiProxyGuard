@@ -80,6 +80,28 @@ namespace PiProxyGuard.Infrastructure.Migrations
                     b.ToTable("BlockedDomains");
                 });
 
+            modelBuilder.Entity("PiProxyGuard.Domain.Entities.JobState", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("LastRunUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("JobStates");
+                });
+
             modelBuilder.Entity("PiProxyGuard.Domain.Entities.LogIngestionState", b =>
                 {
                     b.Property<long>("Id")

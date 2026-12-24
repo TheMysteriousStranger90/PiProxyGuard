@@ -12,4 +12,19 @@ namespace PiProxyGuard.Web.Realtime;
 /// </summary>
 public sealed class DashboardHub : Hub
 {
+    private readonly LiveUpdateNotifier _notifier;
+
+    public DashboardHub(LiveUpdateNotifier notifier) => _notifier = notifier;
+
+    public override Task OnConnectedAsync()
+    {
+        _notifier.HubClientConnected();
+        return base.OnConnectedAsync();
+    }
+
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        _notifier.HubClientDisconnected();
+        return base.OnDisconnectedAsync(exception);
+    }
 }

@@ -12,8 +12,8 @@ namespace PiProxyGuard.Web.Realtime;
 ///   their stats.</item>
 /// </list>
 /// Because alerts are produced by a separate Worker process, polling the shared
-/// database is the reliable cross-process signal; the interval is small and the
-/// query is a single indexed lookup.
+/// database is the reliable cross-process signal. While nobody is watching, the
+/// database is left alone.
 /// </summary>
 public sealed class LiveMonitorBackgroundService : BackgroundService
 {
@@ -24,7 +24,8 @@ public sealed class LiveMonitorBackgroundService : BackgroundService
     private readonly IHubContext<DashboardHub> _hub;
     private readonly ILogger<LiveMonitorBackgroundService> _logger;
 
-    private long _lastSeenAlertId;
+    // Null while nobody is watching; alerts from that time are not announced afterwards.
+    private long? _lastSeenAlertId;
 
     public LiveMonitorBackgroundService(
         DashboardService dashboard,
@@ -40,24 +41,12 @@ public sealed class LiveMonitorBackgroundService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // Start from the current tail so we only announce genuinely new alerts.
-        try
-        {
-            _lastSeenAlertId = await _dashboard.GetLatestAlertIdAsync(stoppingToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex, "Live monitor could not read the initial alert id; starting from 0.");
-        }
-
         using var timer = new PeriodicTimer(Interval);
         while (await WaitAsync(timer, stoppingToken).ConfigureAwait(false))
         {
             try
             {
-                await PublishNewAlertsAsync(stoppingToken).ConfigureAwait(false);
-                _notifier.RaiseDataChanged();
-                await _hub.Clients.All.SendAsync("dataChanged", stoppingToken).ConfigureAwait(false);
+                await TickAsync(stoppingToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -66,10 +55,33 @@ public sealed class LiveMonitorBackgroundService : BackgroundService
         }
     }
 
-    private async Task PublishNewAlertsAsync(CancellationToken ct)
+    /// <summary>One heartbeat; does nothing while there are no listeners.</summary>
+    public async Task TickAsync(CancellationToken ct)
+    {
+        if (!_notifier.HasListeners)
+        {
+            _lastSeenAlertId = null;
+            return;
+        }
+
+        if (_lastSeenAlertId is { } lastSeen)
+        {
+            await PublishNewAlertsAsync(lastSeen, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            // Start from the current tail so we only announce genuinely new alerts.
+            _lastSeenAlertId = await _dashboard.GetLatestAlertIdAsync(ct).ConfigureAwait(false);
+        }
+
+        _notifier.RaiseDataChanged();
+        await _hub.Clients.All.SendAsync("dataChanged", ct).ConfigureAwait(false);
+    }
+
+    private async Task PublishNewAlertsAsync(long lastSeenAlertId, CancellationToken ct)
     {
         var recent = await _dashboard.GetAlertsAsync(onlyUnacknowledged: false, count: 50, ct).ConfigureAwait(false);
-        var fresh = recent.Where(a => a.Id > _lastSeenAlertId).OrderBy(a => a.Id).ToList();
+        var fresh = recent.Where(a => a.Id > lastSeenAlertId).OrderBy(a => a.Id).ToList();
         if (fresh.Count == 0)
         {
             return;

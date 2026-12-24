@@ -1,4 +1,3 @@
-using System.Reflection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -53,6 +52,7 @@ public static class DependencyInjection
         services.AddScoped<ITunneledDomainRepository, TunneledDomainRepository>();
         services.AddScoped<IAlertRepository, AlertRepository>();
         services.AddScoped<ILogIngestionStateRepository, LogIngestionStateRepository>();
+        services.AddScoped<IJobStateRepository, JobStateRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         // Outgoing HTTP clients are wrapped with the standard resilience
@@ -154,30 +154,14 @@ public static class DependencyInjection
 
         services.AddSingleton<IDomainCategorizer, RuleBasedDomainCategorizer>();
         services.AddScoped<DigestReportBuilder>();
+        services.AddScoped<DailyDigestJob>();
         services.AddScoped<SystemDiagnostics>();
 
         return services;
     }
 
-    /// <summary>
-    /// Cached "PiProxyGuard/&lt;version&gt;" User-Agent built from the assembly
-    /// informational version (git-hash metadata stripped).
-    /// </summary>
-    private static readonly string UserAgent = $"PiProxyGuard/{ResolveVersion()}";
-
-    private static string ResolveVersion()
-    {
-        var assembly = typeof(DependencyInjection).Assembly;
-        var informational = assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        if (!string.IsNullOrWhiteSpace(informational))
-        {
-            var plus = informational.IndexOf('+', StringComparison.Ordinal);
-            return plus >= 0 ? informational[..plus] : informational;
-        }
-
-        return assembly.GetName().Version?.ToString(3) ?? "1.0";
-    }
+    /// <summary>"PiProxyGuard/&lt;version&gt;", sent with every outgoing request.</summary>
+    private static readonly string UserAgent = $"PiProxyGuard/{AppVersion.Current}";
 
     /// <summary>
     /// Drops shared-cache mode from a keyword-style SQLite connection string.

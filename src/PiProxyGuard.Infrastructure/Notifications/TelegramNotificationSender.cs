@@ -13,6 +13,11 @@ namespace PiProxyGuard.Infrastructure.Notifications;
 /// </summary>
 public class TelegramNotificationSender : INotificationSender
 {
+    // Telegram rejects longer texts. It counts after removing the markup, so escaping
+    // characters do not matter.
+    private const int MaxMessageLength = 4096;
+    private const int MaxTitleLength = 200;
+
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly INotificationSettingsStore _settings;
     private readonly ILogger<TelegramNotificationSender> _logger;
@@ -45,7 +50,9 @@ public class TelegramNotificationSender : INotificationSender
         {
             var client = _httpClientFactory.CreateClient("notifications");
             var url = $"https://api.telegram.org/bot{snapshot.TelegramBotToken}/sendMessage";
-            var text = $"*{Escape(message.Title)}*\n{Escape(message.Body)}";
+            var title = Shorten(message.Title, MaxTitleLength);
+            var body = Shorten(message.Body, MaxMessageLength - title.Length - 1);
+            var text = $"*{Escape(title)}*\n{Escape(body)}";
 
             var payload = new
             {
@@ -64,11 +71,23 @@ public class TelegramNotificationSender : INotificationSender
             _logger.LogWarning("Telegram notification failed with status {Status}", (int)response.StatusCode);
             return false;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Telegram notification failed");
             return false;
         }
+    }
+
+    private static string Shorten(string value, int maxLength)
+    {
+        if (value.Length <= maxLength)
+        {
+            return value;
+        }
+
+        // Do not cut an emoji in half.
+        var end = maxLength - 1;
+        return (char.IsHighSurrogate(value[end - 1]) ? value[..(end - 1)] : value[..end]) + "…";
     }
 
     // Telegram Markdown treats these as control characters.
