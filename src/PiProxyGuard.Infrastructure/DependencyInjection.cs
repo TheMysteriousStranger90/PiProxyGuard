@@ -137,8 +137,8 @@ public static class DependencyInjection
         services.AddSingleton<IGeoIpResolver, MaxMindGeoIpResolver>();
 
         // Threat intel: every provider self-disables until its key is set; the
-        // composite fans a lookup out across all enabled providers (URLhaus is
-        // free and on by default) and the public IThreatIntelClient resolves to it.
+        // composite asks all enabled providers and the public IThreatIntelClient
+        // resolves to it.
         services.AddSingleton<UrlhausThreatIntelClient>();
         services.AddSingleton<VirusTotalThreatIntelClient>();
         services.AddSingleton<AbuseIpDbThreatIntelClient>();

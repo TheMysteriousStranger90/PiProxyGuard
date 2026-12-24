@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using PiProxyGuard.Domain.Abstractions;
 using PiProxyGuard.Domain.Entities;
 using PiProxyGuard.Domain.Enums;
@@ -64,6 +65,22 @@ public sealed class ThreatIntelScannerTests : IDisposable
     }
 
     [Fact]
+    public async Task Hosts_that_could_not_be_checked_are_logged_not_blocked()
+    {
+        using var logs = new CapturingLoggerProvider();
+        _factory.Services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
+        await _factory.SeedAsync(Contact("unknown.example.com"), Contact("good.example.com"));
+
+        var found = await ScanAsync(autoBlock: true, ttlHours: 0);
+
+        Assert.Equal(0, found);
+        Assert.Empty(await BlockedAsync());
+        Assert.Contains(logs.Lines, line =>
+            line.Contains("1 of 2 host(s) could not be checked", StringComparison.Ordinal)
+            && line.Contains("the API key was rejected", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Nothing_is_blocked_when_auto_block_is_off()
     {
         await _factory.SeedAsync(Contact("bad.example.com"));
@@ -118,8 +135,10 @@ public sealed class ThreatIntelScannerTests : IDisposable
             Checked.Add(domain);
             var malicious = domain.StartsWith("bad.", StringComparison.Ordinal) || domain == "203.0.113.66";
             return Task.FromResult(malicious
-                ? new ThreatVerdict(domain, true, Source, "test")
-                : ThreatVerdict.Clean(domain, Source));
+                ? ThreatVerdict.Malicious(domain, Source, "test")
+                : domain.StartsWith("unknown.", StringComparison.Ordinal)
+                    ? ThreatVerdict.Unknown(domain, Source, "the API key was rejected")
+                    : ThreatVerdict.Clean(domain, Source));
         }
     }
 }

@@ -43,7 +43,7 @@ public class ThreatIntelScanner
 
         if (!_threatIntel.IsEnabled)
         {
-            _logger.LogDebug("Threat-intel scan skipped: no provider is enabled");
+            _logger.LogWarning("Threat-intel scan skipped: no provider has an API key");
             return 0;
         }
 
@@ -62,12 +62,22 @@ public class ThreatIntelScanner
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var findings = new List<string>();
+        var attempted = 0;
+        var uncheckedCount = 0;
+        string? lastFailure = null;
         var blocked = 0;
         var delay = Math.Clamp(settings.ScanRequestDelayMs, 0, 60000);
 
         foreach (var host in hosts.Where(h => !DomainUtils.IsCoveredBy(h.Host, covered)))
         {
             var verdict = await _threatIntel.CheckDomainAsync(host.Host, cancellationToken);
+            attempted++;
+            if (verdict.Status == ThreatStatus.Unknown)
+            {
+                uncheckedCount++;
+                lastFailure = verdict.Details;
+            }
+
             if (verdict.IsMalicious)
             {
                 findings.Add($"{host.Host} — {verdict.Source}: {verdict.Details}");
@@ -104,9 +114,14 @@ public class ThreatIntelScanner
             }
         }
 
-        if (findings.Count == 0)
+        _logger.LogInformation(
+            "Threat-intel scan completed: {Checked} host(s) checked, {Malicious} malicious",
+            attempted - uncheckedCount, findings.Count);
+        if (uncheckedCount > 0)
         {
-            _logger.LogInformation("Threat-intel scan completed: no malicious hosts among top {Count}", hosts.Count);
+            _logger.LogWarning(
+                "{Unchecked} of {Total} host(s) could not be checked, last reason: {Reason}",
+                uncheckedCount, attempted, lastFailure);
         }
 
         return findings.Count;

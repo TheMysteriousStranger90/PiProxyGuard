@@ -6,9 +6,8 @@ using PiProxyGuard.Domain.Common;
 namespace PiProxyGuard.Api.Controllers;
 
 /// <summary>
-/// Looks a domain up against the configured threat-intelligence provider
-/// (free URLhaus by default). Returns a clean verdict when the provider is
-/// disabled, so callers always get a well-formed answer.
+/// Looks a domain up against the configured threat-intelligence providers. The status
+/// is "Unknown" when none of them could check it, which must not be read as clean.
 /// </summary>
 [ApiController]
 [Route("api/threat-intel")]
@@ -30,6 +29,7 @@ public class ThreatIntelController : ControllerBase
         }
 
         var verdict = await _client.CheckDomainAsync(normalized, cancellationToken);
-        return new ThreatVerdictDto(verdict.Domain, verdict.IsMalicious, verdict.Source, verdict.Details);
+        return new ThreatVerdictDto(
+            verdict.Domain, verdict.IsMalicious, verdict.Source, verdict.Details, verdict.Status.ToString());
     }
 }

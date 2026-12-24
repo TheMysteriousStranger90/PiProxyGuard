@@ -9,6 +9,8 @@ public record SecuritySettingsDto(
     string? GeoIpCountryDatabasePath,
     string? GeoIpAsnDatabasePath,
     bool UrlhausEnabled,
+    bool UrlhausConfigured,
+    string? UrlhausKeyPreview,
     bool VirusTotalConfigured,
     string? VirusTotalKeyPreview,
     bool AbuseIpDbConfigured,
@@ -27,7 +29,7 @@ public record SecuritySettingsDto(
 
 /// <summary>
 /// The editable security settings. A null or empty API key
-/// (<see cref="VirusTotalApiKey"/> / <see cref="AbuseIpDbApiKey"/>) means
+/// (<see cref="UrlhausAuthKey"/>, <see cref="VirusTotalApiKey"/>, <see cref="AbuseIpDbApiKey"/>) means
 /// "keep the stored value".
 /// </summary>
 public class UpdateSecuritySettingsRequest
@@ -36,6 +38,7 @@ public class UpdateSecuritySettingsRequest
     public string? GeoIpAsnDatabasePath { get; set; }
 
     public bool UrlhausEnabled { get; set; } = true;
+    public string? UrlhausAuthKey { get; set; }
     public string? VirusTotalApiKey { get; set; }
     public string? AbuseIpDbApiKey { get; set; }
     public int AbuseIpDbScoreThreshold { get; set; } = 50;

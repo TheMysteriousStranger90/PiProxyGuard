@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Http.Resilience;
 using PiProxyGuard.Infrastructure.Persistence;
 
 namespace PiProxyGuard.Tests.Integration;
@@ -34,6 +35,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 
     /// <summary>What the notification services (Telegram) answer.</summary>
     public Func<HttpRequestMessage, HttpResponseMessage> NotificationResponse { get; set; } =
+        _ => new HttpResponseMessage(HttpStatusCode.NotFound);
+
+    /// <summary>What the threat-intel providers answer.</summary>
+    public Func<HttpRequestMessage, HttpResponseMessage> ThreatIntelResponse { get; set; } =
         _ => new HttpResponseMessage(HttpStatusCode.NotFound);
 
     public string DatabasePath => Path.Combine(_directory, "test.db");
@@ -91,7 +96,11 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             services.AddHttpClient("notifications").ConfigurePrimaryHttpMessageHandler(() =>
                 new StubHttpMessageHandler(request => NotificationResponse(request)));
             services.AddHttpClient("threatintel").ConfigurePrimaryHttpMessageHandler(() =>
-                new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+                new StubHttpMessageHandler(request => ThreatIntelResponse(request)));
+
+            // Keep the retries of the real pipeline but not their waiting time.
+            services.Configure<HttpStandardResilienceOptions>("threatintel-standard", options =>
+                options.Retry.Delay = TimeSpan.FromMilliseconds(1));
         });
     }
 

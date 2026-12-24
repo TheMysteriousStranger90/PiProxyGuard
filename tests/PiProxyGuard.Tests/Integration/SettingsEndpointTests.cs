@@ -45,11 +45,13 @@ public sealed class SettingsEndpointTests : IClassFixture<ApiFactory>
     [Fact]
     public async Task Api_keys_are_never_returned_and_survive_a_blank_update()
     {
+        const string urlhausKey = "urlhaus-secret-key";
         const string virusTotalKey = "virustotal-secret-key";
         const string abuseIpDbKey = "abuseipdb-secret-key";
 
         using var saved = await _client.PutAsJsonAsync("/api/security/settings", new UpdateSecuritySettingsRequest
         {
+            UrlhausAuthKey = urlhausKey,
             VirusTotalApiKey = virusTotalKey,
             AbuseIpDbApiKey = abuseIpDbKey
         });
@@ -59,11 +61,13 @@ public sealed class SettingsEndpointTests : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         foreach (var text in new[] { await saved.Content.ReadAsStringAsync(), body })
         {
+            Assert.DoesNotContain(urlhausKey, text, StringComparison.Ordinal);
             Assert.DoesNotContain(virusTotalKey, text, StringComparison.Ordinal);
             Assert.DoesNotContain(abuseIpDbKey, text, StringComparison.Ordinal);
         }
 
         var stored = await _factory.Services.GetRequiredService<ISecuritySettingsStore>().GetAsync();
+        Assert.Equal(urlhausKey, stored.UrlhausAuthKey);
         Assert.Equal(virusTotalKey, stored.VirusTotalApiKey);
         Assert.Equal(abuseIpDbKey, stored.AbuseIpDbApiKey);
     }

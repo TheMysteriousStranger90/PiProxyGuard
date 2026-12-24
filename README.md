@@ -98,6 +98,7 @@ both apply migrations on startup, so start order does not matter).
 - **Squid** proxy installed and running
 - **.NET 10 runtime** — **not required** for the pre-built binaries (self-contained)
 - For **GeoIP** country statistics: free [MaxMind GeoLite2](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) account + `GeoLite2-Country.mmdb` (and optionally `GeoLite2-ASN.mmdb`)
+- For **URLhaus** threat-intel: free Auth-Key from [auth.abuse.ch](https://auth.abuse.ch/) (without it URLhaus stays inactive)
 - For **VirusTotal** threat-intel: free API key from [virustotal.com](https://www.virustotal.com/gui/my-apikey) (4 req/min, 500 req/day on the free tier)
 - For **AbuseIPDB** threat-intel: free API key from [abuseipdb.com](https://www.abuseipdb.com/account/api)
 
@@ -126,7 +127,7 @@ both apply migrations on startup, so start order does not matter).
 | `POST /api/blocklist/refresh` | Re-download all feeds now |
 | `GET/POST/DELETE /api/allowlist` | Manage the allowlist — domains that must never be blocked |
 | `GET /api/stats/categories` | Traffic grouped by category (ads, tracking, social, streaming, CDN, malware) |
-| `GET /api/threat-intel/check?domain=` | Look a domain up against all enabled threat-intel providers |
+| `GET /api/threat-intel/check?domain=` | Look a domain up against all enabled threat-intel providers; `status` is `Clean`, `Malicious` or `Unknown` (nobody could check it) |
 | `GET /api/diagnostics` | Self-diagnostics (db, ingestion, blocklist, ACL); 503 when unhealthy |
 | `GET /api/reports/digest?period=day\|week\|month` | Human-readable traffic + security digest |
 | `GET /api/backup/export` · `POST /api/backup/import` | Export / restore manual rules, allowlist and tunneled domains as JSON; unusable entries are skipped |
@@ -191,7 +192,7 @@ and batch sizes are checked on startup: an impossible value stops the service wi
 dashboard **Settings** page and stored in the database — no `appsettings` edit, no restart.
 The `Notifications` section of `appsettings` is still honoured as a seed/fallback.
 
-**Security & integrations.** GeoIP database paths, VirusTotal / AbuseIPDB API keys and
+**Security & integrations.** GeoIP database paths, URLhaus / VirusTotal / AbuseIPDB keys and
 score thresholds, the daily-digest schedule and every background-scan parameter are stored
 in the database and edited from the **Settings** page (or `GET`/`PUT /api/security/settings`).
 Changes propagate to both the API and the Worker within seconds — no restart.

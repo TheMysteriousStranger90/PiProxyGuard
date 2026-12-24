@@ -445,6 +445,8 @@ public sealed class DashboardService
             s.GeoIpAsnDatabasePath,
             geoIp.IsEnabled,
             s.UrlhausEnabled,
+            !string.IsNullOrWhiteSpace(s.UrlhausAuthKey),
+            SecretMask.Preview(s.UrlhausAuthKey),
             s.VirusTotalConfigured,
             SecretMask.Preview(s.VirusTotalApiKey),
             s.AbuseIpDbConfigured,
@@ -472,6 +474,9 @@ public sealed class DashboardService
         var current = await store.GetAsync(ct).ConfigureAwait(false);
 
         // A blank API key means "keep the stored one" — the browser never sees it.
+        var urlhausKey = string.IsNullOrWhiteSpace(input.UrlhausAuthKey)
+            ? current.UrlhausAuthKey
+            : input.UrlhausAuthKey.Trim();
         var virusTotalKey = string.IsNullOrWhiteSpace(input.VirusTotalApiKey)
             ? current.VirusTotalApiKey
             : input.VirusTotalApiKey.Trim();
@@ -485,6 +490,7 @@ public sealed class DashboardService
             GeoIpCountryDatabasePath = NullIfBlank(input.GeoIpCountryDatabasePath),
             GeoIpAsnDatabasePath = NullIfBlank(input.GeoIpAsnDatabasePath),
             UrlhausEnabled = input.UrlhausEnabled,
+            UrlhausAuthKey = urlhausKey,
             VirusTotalApiKey = virusTotalKey,
             AbuseIpDbApiKey = abuseKey,
             AbuseIpDbScoreThreshold = Math.Clamp(input.AbuseIpDbScoreThreshold, 1, 100),

@@ -244,8 +244,11 @@ public class ThreatIntelOptions
 {
     public const string SectionName = "ThreatIntel";
 
-    /// <summary>Enable the free URLhaus host lookup.</summary>
+    /// <summary>Use the free URLhaus host lookup once <see cref="UrlhausAuthKey"/> is set.</summary>
     public bool UrlhausEnabled { get; set; } = true;
+
+    /// <summary>Personal Auth-Key from https://auth.abuse.ch/ (free), required by URLhaus.</summary>
+    public string? UrlhausAuthKey { get; set; }
 
     /// <summary>Optional VirusTotal API key. When set, the VirusTotal v3 domain lookup is enabled.</summary>
     public string? VirusTotalApiKey { get; set; }

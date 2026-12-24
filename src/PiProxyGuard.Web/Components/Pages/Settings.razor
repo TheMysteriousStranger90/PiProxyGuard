@@ -124,10 +124,20 @@ else
         <div class="form-grid pad">
             <label class="switch">
                 <input type="checkbox" @bind="_urlhausEnabled" />
-                <span>URLhaus (free, no key)</span>
+                <span>URLhaus (free, needs an Auth-Key)</span>
             </label>
-            <p class="muted small selfcenter">abuse.ch URLhaus host lookup — on by default.</p>
+            <p class="muted small selfcenter">abuse.ch answers host lookups only with a personal key. Get a free one at auth.abuse.ch.</p>
 
+            <label class="field grow">
+                <span class="field-label">URLhaus Auth-Key</span>
+                <div class="input-eye">
+                    <input class="input" type="@(_showUrlhausKey ? "text" : "password")" autocomplete="new-password"
+                           placeholder="@UrlhausKeyPlaceholder" @bind="_urlhausAuthKey" />
+                    <button type="button" class="eye-btn" tabindex="-1"
+                            title="@(_showUrlhausKey ? "Hide" : "Show")" aria-label="@(_showUrlhausKey ? "Hide value" : "Show value")"
+                            @onclick="@(() => _showUrlhausKey = !_showUrlhausKey)">@(_showUrlhausKey ? EyeOffIcon : EyeIcon)</button>
+                </div>
+            </label>
             <label class="field grow">
                 <span class="field-label">VirusTotal API key</span>
                 <div class="input-eye">
@@ -276,9 +286,11 @@ else
     private string _geoAsnPath = string.Empty;
 
     private bool _urlhausEnabled = true;
+    private string _urlhausAuthKey = string.Empty;
     private string _virusTotalApiKey = string.Empty;
     private string _abuseIpDbApiKey = string.Empty;
     private int _abuseThreshold = 50;
+    private bool _showUrlhausKey;
     private bool _showVirusTotalKey;
     private bool _showAbuseKey;
 
@@ -311,6 +323,11 @@ else
         _model?.EmailHasPassword == true
             ? "•••••• (saved — leave blank to keep)"
             : "optional";
+
+    private string UrlhausKeyPlaceholder =>
+        _security?.UrlhausHasKey == true
+            ? $"{_security.UrlhausKeyPreview} (saved — leave blank to keep)"
+            : "not set — URLhaus is inactive";
 
     private string VirusTotalKeyPlaceholder =>
         _security?.VirusTotalHasKey == true
@@ -351,6 +368,7 @@ else
         _geoAsnPath = security.GeoIpAsnDatabasePath ?? string.Empty;
 
         _urlhausEnabled = security.UrlhausEnabled;
+        _urlhausAuthKey = string.Empty;
         _virusTotalApiKey = string.Empty;
         _abuseIpDbApiKey = string.Empty;
         _abuseThreshold = security.AbuseIpDbScoreThreshold;
@@ -389,6 +407,7 @@ else
         GeoIpCountryDatabasePath = NullIfEmpty(_geoCountryPath),
         GeoIpAsnDatabasePath = NullIfEmpty(_geoAsnPath),
         UrlhausEnabled = _urlhausEnabled,
+        UrlhausAuthKey = NullIfEmpty(_urlhausAuthKey),
         VirusTotalApiKey = NullIfEmpty(_virusTotalApiKey),
         AbuseIpDbApiKey = NullIfEmpty(_abuseIpDbApiKey),
         AbuseIpDbScoreThreshold = _abuseThreshold,

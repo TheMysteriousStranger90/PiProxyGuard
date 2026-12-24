@@ -86,6 +86,7 @@ public class AppDbContext : DbContext
         {
             builder.Property(e => e.GeoIpCountryDatabasePath).HasMaxLength(1024);
             builder.Property(e => e.GeoIpAsnDatabasePath).HasMaxLength(1024);
+            builder.Property(e => e.UrlhausAuthKey).HasMaxLength(200);
             builder.Property(e => e.VirusTotalApiKey).HasMaxLength(200);
             builder.Property(e => e.AbuseIpDbApiKey).HasMaxLength(200);
             builder.Property(e => e.DigestTitle).HasMaxLength(200);

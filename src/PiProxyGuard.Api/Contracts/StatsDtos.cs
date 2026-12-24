@@ -93,7 +93,11 @@ public record CountryTrafficDto(
     long DeniedRequests,
     int Clients);
 
-public record ThreatVerdictDto(string Domain, bool IsMalicious, string Source, string? Details);
+/// <summary>
+/// Verdict for one domain. <paramref name="Status"/> is Clean, Malicious or Unknown; Unknown
+/// means that no provider could check the domain, and the details say why.
+/// </summary>
+public record ThreatVerdictDto(string Domain, bool IsMalicious, string Source, string? Details, string Status);
 
 public record DiagnosticCheckDto(string Name, string Status, string Detail);
 

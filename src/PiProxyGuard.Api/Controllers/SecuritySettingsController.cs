@@ -36,6 +36,9 @@ public class SecuritySettingsController : ControllerBase
 
         var current = await _store.GetAsync(cancellationToken);
 
+        var urlhausKey = string.IsNullOrWhiteSpace(request.UrlhausAuthKey)
+            ? current.UrlhausAuthKey
+            : request.UrlhausAuthKey.Trim();
         var virusTotalKey = string.IsNullOrWhiteSpace(request.VirusTotalApiKey)
             ? current.VirusTotalApiKey
             : request.VirusTotalApiKey.Trim();
@@ -48,6 +51,7 @@ public class SecuritySettingsController : ControllerBase
             GeoIpCountryDatabasePath = Blank(request.GeoIpCountryDatabasePath),
             GeoIpAsnDatabasePath = Blank(request.GeoIpAsnDatabasePath),
             UrlhausEnabled = request.UrlhausEnabled,
+            UrlhausAuthKey = urlhausKey,
             VirusTotalApiKey = virusTotalKey,
             AbuseIpDbApiKey = abuseKey,
             AbuseIpDbScoreThreshold = Math.Clamp(request.AbuseIpDbScoreThreshold, 1, 100),
@@ -73,6 +77,8 @@ public class SecuritySettingsController : ControllerBase
         s.GeoIpCountryDatabasePath,
         s.GeoIpAsnDatabasePath,
         s.UrlhausEnabled,
+        s.UrlhausConfigured,
+        SecretMask.Preview(s.UrlhausAuthKey),
         s.VirusTotalConfigured,
         SecretMask.Preview(s.VirusTotalApiKey),
         s.AbuseIpDbConfigured,
