@@ -16,6 +16,9 @@ public class SquidAccessLogParser : IProxyLogParser
 {
     private const int MinFieldCount = 7;
 
+    // Seconds until the end of the year 9999, the last moment a DateTime can hold.
+    private const double MaxUnixSeconds = 253_402_300_799;
+
     public bool TryParse(string line, out ProxyLogEntry? entry)
     {
         entry = null;
@@ -31,7 +34,10 @@ public class SquidAccessLogParser : IProxyLogParser
             return false;
         }
 
+        // The range check also rejects NaN. A damaged line has to be skipped, not thrown on:
+        // an exception would stop the ingestion at this line for good.
         if (!double.TryParse(fields[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var unixSeconds) ||
+            unixSeconds is not (>= 0 and <= MaxUnixSeconds) ||
             !int.TryParse(fields[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var elapsedMs) ||
             !long.TryParse(fields[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out var bytes))
         {

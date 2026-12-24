@@ -10,6 +10,13 @@ public class DomainUtilsTests
     [InlineData("https://Sub.Example.COM:8443/x?q=1", "sub.example.com")]
     [InlineData("www.youtube.com:443", "www.youtube.com")]
     [InlineData("example.com", "example.com")]
+    [InlineData("example.com.:443", "example.com")]
+    [InlineData("http://example.com./x", "example.com")]
+    [InlineData("93.184.216.34:443", "93.184.216.34")]
+    [InlineData("[2001:DB8:0:0::1]:443", "[2001:db8::1]")]
+    [InlineData("http://[2001:db8::1]:8080/x", "[2001:db8::1]")]
+    [InlineData("[broken", "")]
+    [InlineData("error:invalid-request", "")]
     [InlineData("", "")]
     [InlineData("   ", "")]
     public void ExtractHost_handles_common_url_shapes(string url, string expected)

@@ -4,8 +4,9 @@ public static class DomainUtils
 {
     /// <summary>
     /// Extracts the host from a URL as logged by Squid. Handles regular URLs
-    /// ("https://example.com/path"), CONNECT targets ("example.com:443")
-    /// and bare hosts. Returns an empty string when nothing sensible is found.
+    /// ("https://example.com/path"), CONNECT targets ("example.com:443",
+    /// "[2001:db8::1]:443") and bare hosts. Lower-cased, without the trailing dot of a
+    /// fully qualified name. Returns an empty string when nothing sensible is found.
     /// </summary>
     public static string ExtractHost(string url)
     {
@@ -18,7 +19,14 @@ public static class DomainUtils
 
         if (Uri.TryCreate(value, UriKind.Absolute, out var uri) && !string.IsNullOrEmpty(uri.Host))
         {
-            return uri.Host.ToLowerInvariant();
+            return uri.Host.TrimEnd('.').ToLowerInvariant();
+        }
+
+        // An IPv6 CONNECT target; let Uri find the address so it is written the same way
+        // as in regular URLs.
+        if (value[0] == '[')
+        {
+            return Uri.TryCreate($"http://{value}", UriKind.Absolute, out var ipv6) ? ipv6.Host : string.Empty;
         }
 
         // CONNECT requests are logged as "host:port".
@@ -34,7 +42,7 @@ public static class DomainUtils
             value = value[..slashIndex];
         }
 
-        return IsValidHost(value) ? value.ToLowerInvariant() : string.Empty;
+        return IsValidHost(value) ? value.TrimEnd('.').ToLowerInvariant() : string.Empty;
     }
 
     /// <summary>

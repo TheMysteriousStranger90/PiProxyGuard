@@ -63,6 +63,9 @@ public class SquidAccessLogParserTests
     [InlineData("# comment line")]
     [InlineData("not a log line at all")]
     [InlineData("garbage 123 only four fields")]
+    [InlineData("NaN 1 10.0.0.1 TCP_MISS/200 1 GET http://example.com/ - HIER_DIRECT/- -")]
+    [InlineData("1e300 1 10.0.0.1 TCP_MISS/200 1 GET http://example.com/ - HIER_DIRECT/- -")]
+    [InlineData("-5 1 10.0.0.1 TCP_MISS/200 1 GET http://example.com/ - HIER_DIRECT/- -")]
     public void Rejects_invalid_lines(string line)
     {
         var ok = _parser.TryParse(line, out var entry);
