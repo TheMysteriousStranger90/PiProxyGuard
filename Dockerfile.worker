@@ -9,7 +9,7 @@
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
-COPY *.sln Directory.*.props Directory.*.targets nuget.config ./
+COPY *.slnx Directory.*.props Directory.*.targets nuget.config ./
 COPY src/PiProxyGuard.Domain/*.csproj src/PiProxyGuard.Domain/
 COPY src/PiProxyGuard.Infrastructure/*.csproj src/PiProxyGuard.Infrastructure/
 COPY src/PiProxyGuard.Api/*.csproj src/PiProxyGuard.Api/
