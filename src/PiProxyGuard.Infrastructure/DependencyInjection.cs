@@ -95,6 +95,7 @@ public static class DependencyInjection
         }).AddStandardResilienceHandler(options => { options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(30); });
 
         services.AddSingleton<IProxyLogParser, SquidAccessLogParser>();
+        services.AddSingleton<ISquidReloader, SquidReloader>();
         services.AddScoped<SquidAclWriter>();
         services.AddScoped<BlocklistUpdater>();
 

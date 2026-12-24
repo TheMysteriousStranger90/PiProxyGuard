@@ -112,7 +112,8 @@
                 return;
             }
 
-            _info = $"Blocked {_newDomain.Trim().ToLowerInvariant()}.";
+            _error = result.Warning;
+            _info = result.Warning is null ? $"Blocked {_newDomain.Trim().ToLowerInvariant()}." : null;
             _newDomain = _newReason = string.Empty;
             _newTtl = null;
             await LoadAsync();
@@ -125,10 +126,12 @@
 
     private async Task RemoveAsync(long id)
     {
+        _error = _info = null;
         _busy = true;
         try
         {
-            await Dashboard.RemoveBlockedAsync(id);
+            var result = await Dashboard.RemoveBlockedAsync(id);
+            _error = result.Problem;
             await LoadAsync();
         }
         finally
@@ -145,7 +148,12 @@
         {
             var result = await Dashboard.RefreshFeedsAsync();
             _info = $"Feeds refreshed — {Format.Number(result.TotalActiveDomains)} active domains ({Format.Number(result.FeedDomains)} from feeds).";
-            if (result.FailedFeeds.Count > 0)
+            if (result.Acl == AclWriteResult.NotApplied)
+            {
+                _info = null;
+                _error = DomainAclWriter.NotAppliedMessage;
+            }
+            else if (result.FailedFeeds.Count > 0)
             {
                 _error = $"Could not read: {string.Join(", ", result.FailedFeeds)}. Existing feed entries were kept.";
             }

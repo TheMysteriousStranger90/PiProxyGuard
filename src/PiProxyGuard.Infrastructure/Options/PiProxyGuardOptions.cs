@@ -45,8 +45,8 @@ public class BlocklistOptions
     public string ReloadCommand { get; set; } = "squid -k reconfigure";
 
     /// <summary>
-    /// Keep a ".bak" copy of the ACL before each rewrite and restore it if the
-    /// reload command fails, so a bad blocklist can never wedge the proxy.
+    /// Restore the previous ACL (kept in memory) if the reload command fails, so a
+    /// bad blocklist can never wedge the proxy.
     /// </summary>
     public bool BackupAclBeforeWrite { get; set; } = true;
 }

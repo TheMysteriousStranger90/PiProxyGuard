@@ -6,6 +6,7 @@ using PiProxyGuard.Domain.Enums;
 using PiProxyGuard.Domain.Statistics;
 using PiProxyGuard.Infrastructure.Blocklists;
 using PiProxyGuard.Infrastructure.Diagnostics;
+using PiProxyGuard.Infrastructure.Squid;
 using PiProxyGuard.Infrastructure.Tunneling;
 
 namespace PiProxyGuard.Web.Services;
@@ -107,11 +108,11 @@ public sealed class DashboardService
             ExpiresAtUtc = expiresInHours is > 0 ? DateTime.UtcNow.AddHours(expiresInHours.Value) : null
         });
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
-        await updater.RebuildAclAsync(ct).ConfigureAwait(false);
-        return MutationResult.Ok();
+        var update = await updater.RebuildAclAsync(ct).ConfigureAwait(false);
+        return MutationResult.Saved(update.Acl);
     }
 
-    public async Task<bool> RemoveBlockedAsync(long id, CancellationToken ct = default)
+    public async Task<MutationResult> RemoveBlockedAsync(long id, CancellationToken ct = default)
     {
         using var scope = _scopeFactory.CreateScope();
         var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
@@ -120,7 +121,7 @@ public sealed class DashboardService
         var entity = await uow.BlockedDomains.GetByIdAsync(id, ct).ConfigureAwait(false);
         if (entity is null)
         {
-            return false;
+            return MutationResult.Fail("This entry no longer exists.");
         }
 
         var domain = entity.Domain;
@@ -143,8 +144,8 @@ public sealed class DashboardService
         }
 
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
-        await updater.RebuildAclAsync(ct).ConfigureAwait(false);
-        return true;
+        var update = await updater.RebuildAclAsync(ct).ConfigureAwait(false);
+        return MutationResult.Saved(update.Acl);
     }
 
     public async Task<BlocklistUpdateResult> RefreshFeedsAsync(CancellationToken ct = default)
@@ -183,11 +184,11 @@ public sealed class DashboardService
 
         uow.AllowedDomains.Add(new AllowedDomain { Domain = domain, Reason = reason, CreatedAtUtc = DateTime.UtcNow });
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
-        await updater.RebuildAclAsync(ct).ConfigureAwait(false);
-        return MutationResult.Ok();
+        var update = await updater.RebuildAclAsync(ct).ConfigureAwait(false);
+        return MutationResult.Saved(update.Acl);
     }
 
-    public async Task<bool> RemoveAllowedAsync(long id, CancellationToken ct = default)
+    public async Task<MutationResult> RemoveAllowedAsync(long id, CancellationToken ct = default)
     {
         using var scope = _scopeFactory.CreateScope();
         var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
@@ -196,7 +197,7 @@ public sealed class DashboardService
         var entity = await uow.AllowedDomains.GetByIdAsync(id, ct).ConfigureAwait(false);
         if (entity is null)
         {
-            return false;
+            return MutationResult.Fail("This entry no longer exists.");
         }
 
         uow.AllowedDomains.Remove(entity);
@@ -204,8 +205,8 @@ public sealed class DashboardService
 
         // A full update, not just a rebuild: while a domain is allowlisted its feed entry may
         // be missing from the database, and only the feeds can bring the block back.
-        await updater.UpdateAsync(ct).ConfigureAwait(false);
-        return true;
+        var update = await updater.UpdateAsync(ct).ConfigureAwait(false);
+        return MutationResult.Saved(update.Acl);
     }
 
     // ---- upstream tunnel --------------------------------------------------
@@ -238,11 +239,11 @@ public sealed class DashboardService
         uow.TunneledDomains.Add(new TunneledDomain
             { Domain = domain, Reason = reason, CreatedAtUtc = DateTime.UtcNow });
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
-        await updater.UpdateAsync(ct).ConfigureAwait(false);
-        return MutationResult.Ok();
+        var update = await updater.UpdateAsync(ct).ConfigureAwait(false);
+        return MutationResult.Saved(update);
     }
 
-    public async Task<bool> RemoveTunneledAsync(long id, CancellationToken ct = default)
+    public async Task<MutationResult> RemoveTunneledAsync(long id, CancellationToken ct = default)
     {
         using var scope = _scopeFactory.CreateScope();
         var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
@@ -251,13 +252,13 @@ public sealed class DashboardService
         var entity = await uow.TunneledDomains.GetByIdAsync(id, ct).ConfigureAwait(false);
         if (entity is null)
         {
-            return false;
+            return MutationResult.Fail("This entry no longer exists.");
         }
 
         uow.TunneledDomains.Remove(entity);
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
-        await updater.UpdateAsync(ct).ConfigureAwait(false);
-        return true;
+        var update = await updater.UpdateAsync(ct).ConfigureAwait(false);
+        return MutationResult.Saved(update);
     }
 
     // ---- alerts -----------------------------------------------------------
@@ -560,9 +561,19 @@ public sealed class DashboardService
     }
 }
 
-/// <summary>Result of a create/update operation surfaced to the UI.</summary>
-public sealed record MutationResult(bool Success, string? Error)
+/// <summary>
+/// Result of a create/update/delete operation surfaced to the UI. A successful operation
+/// can carry a <paramref name="Warning"/>, e.g. a rule that is stored but not active yet.
+/// </summary>
+public sealed record MutationResult(bool Success, string? Error, string? Warning = null)
 {
+    /// <summary>What to show in red, if anything.</summary>
+    public string? Problem => Error ?? Warning;
+
+    /// <summary>The change is stored; warns when Squid did not take it over.</summary>
+    public static MutationResult Saved(AclWriteResult acl) =>
+        new(true, null, acl == AclWriteResult.NotApplied ? DomainAclWriter.NotAppliedMessage : null);
+
     public static MutationResult Ok() => new(true, null);
     public static MutationResult Fail(string error) => new(false, error);
 }

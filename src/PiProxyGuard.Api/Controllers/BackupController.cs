@@ -5,6 +5,7 @@ using PiProxyGuard.Domain.Common;
 using PiProxyGuard.Domain.Entities;
 using PiProxyGuard.Domain.Enums;
 using PiProxyGuard.Infrastructure.Blocklists;
+using PiProxyGuard.Infrastructure.Squid;
 
 namespace PiProxyGuard.Api.Controllers;
 
@@ -104,7 +105,11 @@ public class BackupController : ControllerBase
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        await _updater.RebuildAclAsync(cancellationToken);
+        var update = await _updater.RebuildAclAsync(cancellationToken);
+        if (update.Acl == AclWriteResult.NotApplied)
+        {
+            return this.SquidRejectedChange();
+        }
 
         return new RestoreResultDto(blockedImported, allowedImported, skipped);
     }

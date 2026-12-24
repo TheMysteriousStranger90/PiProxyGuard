@@ -89,7 +89,8 @@
                 return;
             }
 
-            _info = $"Allowlisted {_newDomain.Trim().ToLowerInvariant()}.";
+            _error = result.Warning;
+            _info = result.Warning is null ? $"Allowlisted {_newDomain.Trim().ToLowerInvariant()}." : null;
             _newDomain = _newReason = string.Empty;
             await LoadAsync();
         }
@@ -101,10 +102,12 @@
 
     private async Task RemoveAsync(long id)
     {
+        _error = _info = null;
         _busy = true;
         try
         {
-            await Dashboard.RemoveAllowedAsync(id);
+            var result = await Dashboard.RemoveAllowedAsync(id);
+            _error = result.Problem;
             await LoadAsync();
         }
         finally

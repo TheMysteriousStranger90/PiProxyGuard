@@ -12,10 +12,10 @@ namespace PiProxyGuard.Infrastructure.Blocklists;
 /// could not be read (without credentials that may be part of their URL).
 /// </summary>
 public record BlocklistUpdateResult(
-    int TotalActiveDomains, int FeedDomains, bool AclRewritten, IReadOnlyList<string> FailedFeeds);
+    int TotalActiveDomains, int FeedDomains, AclWriteResult Acl, IReadOnlyList<string> FailedFeeds);
 
 /// <summary>Outcome of bringing the Squid ACL in line with the database.</summary>
-public record AclRebuildResult(int ActiveDomains, bool AclRewritten);
+public record AclRebuildResult(int ActiveDomains, AclWriteResult Acl);
 
 /// <summary>
 /// Keeps the Squid ACL in line with the block and allow entries in the database.
@@ -57,10 +57,10 @@ public class BlocklistUpdater
         var acl = await RebuildAclAsync(cancellationToken);
 
         _logger.LogInformation(
-            "Blocklist update finished: {Total} active domains ({FromFeeds} from feeds), ACL rewritten: {Rewritten}",
-            acl.ActiveDomains, feedDomains.Count, acl.AclRewritten);
+            "Blocklist update finished: {Total} active domains ({FromFeeds} from feeds), ACL: {Result}",
+            acl.ActiveDomains, feedDomains.Count, acl.Acl);
 
-        return new BlocklistUpdateResult(acl.ActiveDomains, feedDomains.Count, acl.AclRewritten, failedFeeds);
+        return new BlocklistUpdateResult(acl.ActiveDomains, feedDomains.Count, acl.Acl, failedFeeds);
     }
 
     /// <summary>
@@ -80,8 +80,8 @@ public class BlocklistUpdater
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var effectiveDomains = activeDomains.Where(d => !DomainUtils.IsCoveredBy(d, allowlist)).ToList();
 
-            var rewritten = await _aclWriter.WriteIfChangedAsync(effectiveDomains, cancellationToken);
-            return new AclRebuildResult(effectiveDomains.Count, rewritten);
+            var result = await _aclWriter.WriteIfChangedAsync(effectiveDomains, cancellationToken);
+            return new AclRebuildResult(effectiveDomains.Count, result);
         }
         finally
         {

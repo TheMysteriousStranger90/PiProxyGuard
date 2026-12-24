@@ -139,6 +139,10 @@ both apply migrations on startup, so start order does not matter).
 Swagger UI: `http://<pi>:5080/swagger`. All settings are also editable from the dashboard
 **Settings** page at `http://<pi>:5080/settings` — changes take effect within seconds, no restart required.
 
+Edits to the blocklist, allowlist and tunnel (including `refresh` and `import`) answer `502` when the
+change was saved but Squid could not be updated. The proxy keeps running on the previous list, the
+Worker retries automatically, and `journalctl` shows the reason.
+
 Hardening for `/api` (all optional, off by default):
 
 - `Api:ApiKey` — require an `X-Api-Key` header on every `/api` request

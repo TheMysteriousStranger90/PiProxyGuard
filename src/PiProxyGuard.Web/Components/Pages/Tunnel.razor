@@ -105,7 +105,8 @@ sudo piproxyguard-upstream disable                # send every domain direct aga
                 return;
             }
 
-            _info = $"Tunneling {_newDomain.Trim().ToLowerInvariant()} via the upstream proxy.";
+            _error = result.Warning;
+            _info = result.Warning is null ? $"Tunneling {_newDomain.Trim().ToLowerInvariant()} via the upstream proxy." : null;
             _newDomain = _newReason = string.Empty;
             await LoadAsync();
         }
@@ -117,10 +118,12 @@ sudo piproxyguard-upstream disable                # send every domain direct aga
 
     private async Task RemoveAsync(long id)
     {
+        _error = _info = null;
         _busy = true;
         try
         {
-            await Dashboard.RemoveTunneledAsync(id);
+            var result = await Dashboard.RemoveTunneledAsync(id);
+            _error = result.Problem;
             await LoadAsync();
         }
         finally

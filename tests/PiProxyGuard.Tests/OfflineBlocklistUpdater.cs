@@ -20,7 +20,7 @@ internal sealed class OfflineBlocklistUpdater : IDisposable
         var options = Options.Create(new BlocklistOptions { AclFilePath = _aclPath, ReloadCommand = string.Empty });
         return new BlocklistUpdater(
             new NoNetworkHttpClientFactory(), new UnitOfWork(dbContext),
-            new SquidAclWriter(options, NullLogger<SquidAclWriter>.Instance), options,
+            new SquidAclWriter(options, new FakeSquidReloader(), NullLogger<SquidAclWriter>.Instance), options,
             NullLogger<BlocklistUpdater>.Instance);
     }
 

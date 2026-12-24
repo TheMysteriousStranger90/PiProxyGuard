@@ -5,6 +5,7 @@ using PiProxyGuard.Domain.Common;
 using PiProxyGuard.Domain.Entities;
 using PiProxyGuard.Domain.Enums;
 using PiProxyGuard.Infrastructure.Blocklists;
+using PiProxyGuard.Infrastructure.Squid;
 
 namespace PiProxyGuard.Api.Controllers;
 
@@ -74,7 +75,11 @@ public class BlocklistController : ControllerBase
 
         _unitOfWork.BlockedDomains.Add(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        await _updater.RebuildAclAsync(cancellationToken);
+        var update = await _updater.RebuildAclAsync(cancellationToken);
+        if (update.Acl == AclWriteResult.NotApplied)
+        {
+            return this.SquidRejectedChange();
+        }
 
         var dto = new BlockedDomainDto(
             entity.Id, entity.Domain, entity.Source.ToString(), entity.Reason, entity.CreatedAtUtc, entity.IsActive, entity.ExpiresAtUtc);
@@ -93,7 +98,11 @@ public class BlocklistController : ControllerBase
 
         _unitOfWork.BlockedDomains.Remove(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        await _updater.RebuildAclAsync(cancellationToken);
+        var update = await _updater.RebuildAclAsync(cancellationToken);
+        if (update.Acl == AclWriteResult.NotApplied)
+        {
+            return this.SquidRejectedChange();
+        }
         return NoContent();
     }
 
@@ -105,11 +114,23 @@ public class BlocklistController : ControllerBase
     public async Task<ActionResult<object>> Refresh(CancellationToken cancellationToken)
     {
         var result = await _updater.UpdateAsync(cancellationToken);
+        if (result.Acl == AclWriteResult.NotApplied)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new
+            {
+                error = DomainAclWriter.NotAppliedMessage,
+                result.TotalActiveDomains,
+                result.FeedDomains,
+                aclRewritten = false,
+                result.FailedFeeds
+            });
+        }
+
         return Ok(new
         {
             result.TotalActiveDomains,
             result.FeedDomains,
-            result.AclRewritten,
+            aclRewritten = result.Acl == AclWriteResult.Applied,
             result.FailedFeeds
         });
     }

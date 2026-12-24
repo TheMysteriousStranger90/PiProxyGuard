@@ -8,12 +8,15 @@ namespace PiProxyGuard.Worker.Services;
 
 /// <summary>
 /// Downloads fresh blocklist feeds on startup and then on the configured interval.
-/// In between it regularly reconciles the Squid ACL with the database, which releases
-/// expired blocks on time and repairs an ACL that could not be written earlier.
+/// In between it regularly reconciles the Squid ACLs with the database, which releases
+/// expired blocks on time and retries changes that Squid did not accept earlier.
 /// </summary>
 public class BlocklistUpdateService : BackgroundService
 {
     private static readonly TimeSpan ReconcileInterval = TimeSpan.FromMinutes(5);
+
+    // Every failed attempt rewrites a large ACL twice, so back off to spare the SD card.
+    private static readonly TimeSpan MaxRetryInterval = TimeSpan.FromHours(1);
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly BlocklistOptions _options;
@@ -49,16 +52,14 @@ public class BlocklistUpdateService : BackgroundService
             _logger.LogWarning(ex, "Could not seed initial ACL file");
         }
 
-        // Seed the upstream-tunnel ACL and bring it in sync with the database so
-        // Squid's cache_peer rules can reference it immediately, even before any
-        // dashboard edit. Harmless when the tunnel feature is not enabled.
+        // Seed the upstream-tunnel ACL so Squid's cache_peer rules can reference it
+        // immediately, even before any dashboard edit. Harmless when the tunnel
+        // feature is not enabled.
         try
         {
             using var tunnelScope = _scopeFactory.CreateScope();
             var tunnelWriter = tunnelScope.ServiceProvider.GetRequiredService<TunnelAclWriter>();
             await tunnelWriter.EnsureAclFileExistsAsync(stoppingToken);
-            var tunnelUpdater = tunnelScope.ServiceProvider.GetRequiredService<TunnelAclUpdater>();
-            await tunnelUpdater.UpdateAsync(stoppingToken);
         }
         catch (Exception ex)
         {
@@ -66,21 +67,31 @@ public class BlocklistUpdateService : BackgroundService
         }
 
         var nextFeedUpdateUtc = DateTime.UtcNow;
+        var delay = ReconcileInterval;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
                 using var scope = _scopeFactory.CreateScope();
+                var tunnel = await scope.ServiceProvider.GetRequiredService<TunnelAclUpdater>()
+                    .UpdateAsync(stoppingToken);
+
                 var updater = scope.ServiceProvider.GetRequiredService<BlocklistUpdater>();
+                AclWriteResult blocklist;
                 if (DateTime.UtcNow >= nextFeedUpdateUtc)
                 {
                     nextFeedUpdateUtc = DateTime.UtcNow.AddHours(_options.UpdateIntervalHours);
-                    await updater.UpdateAsync(stoppingToken);
+                    blocklist = (await updater.UpdateAsync(stoppingToken)).Acl;
                 }
                 else
                 {
-                    await updater.RebuildAclAsync(stoppingToken);
+                    blocklist = (await updater.RebuildAclAsync(stoppingToken)).Acl;
                 }
+
+                var rejected = tunnel == AclWriteResult.NotApplied || blocklist == AclWriteResult.NotApplied;
+                delay = rejected
+                    ? TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, MaxRetryInterval.Ticks))
+                    : ReconcileInterval;
             }
             catch (OperationCanceledException)
             {
@@ -91,7 +102,7 @@ public class BlocklistUpdateService : BackgroundService
                 _logger.LogError(ex, "Blocklist update cycle failed");
             }
 
-            await Task.Delay(ReconcileInterval, stoppingToken);
+            await Task.Delay(delay, stoppingToken);
         }
     }
 }

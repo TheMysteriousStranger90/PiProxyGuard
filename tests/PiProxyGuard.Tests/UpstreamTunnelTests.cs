@@ -37,24 +37,9 @@ public class UpstreamTunnelTests : IDisposable
         Assert.Single(await repo.SearchAsync("exam", 10));
     }
 
-    /// <summary>Test writer that can be told whether the reload "succeeds".</summary>
-    private sealed class TestTunnelAclWriter : TunnelAclWriter
-    {
-        private readonly bool _reloadOk;
-        public int ReloadCalls { get; private set; }
-
-        public TestTunnelAclWriter(TunnelOptions options, bool reloadOk)
-            : base(Options.Create(options), NullLogger<TunnelAclWriter>.Instance)
-        {
-            _reloadOk = reloadOk;
-        }
-
-        protected override Task<bool> RunReloadCommandAsync(CancellationToken cancellationToken)
-        {
-            ReloadCalls++;
-            return Task.FromResult(_reloadOk);
-        }
-    }
+    private static TunnelAclWriter CreateWriter(string aclPath, bool accepts) =>
+        new(Options.Create(OptionsFor(aclPath)), new FakeSquidReloader { Result = accepts ? ReloadResult.Succeeded : ReloadResult.Failed },
+            NullLogger<TunnelAclWriter>.Instance);
 
     private static TunnelOptions OptionsFor(string aclPath) => new()
     {
@@ -69,12 +54,11 @@ public class UpstreamTunnelTests : IDisposable
         try
         {
             var path = Path.Combine(dir.FullName, "tunnel_domains.acl");
-            var writer = new TestTunnelAclWriter(OptionsFor(path), reloadOk: true);
+            var writer = CreateWriter(path, accepts: true);
 
-            var rewritten = await writer.WriteIfChangedAsync(["example.com"], CancellationToken.None);
+            var result = await writer.WriteIfChangedAsync(["example.com"], CancellationToken.None);
 
-            Assert.True(rewritten);
-            Assert.True(writer.LastReloadSucceeded);
+            Assert.Equal(AclWriteResult.Applied, result);
             Assert.Contains(".example.com", await File.ReadAllTextAsync(path));
         }
         finally
@@ -91,15 +75,14 @@ public class UpstreamTunnelTests : IDisposable
         {
             var path = Path.Combine(dir.FullName, "tunnel_domains.acl");
 
-            var good = new TestTunnelAclWriter(OptionsFor(path), reloadOk: true);
+            var good = CreateWriter(path, accepts: true);
             await good.WriteIfChangedAsync(["first.example.com"], CancellationToken.None);
             var baseline = await File.ReadAllTextAsync(path);
 
-            var bad = new TestTunnelAclWriter(OptionsFor(path), reloadOk: false);
-            var rewritten = await bad.WriteIfChangedAsync(["broken.example.com"], CancellationToken.None);
+            var bad = CreateWriter(path, accepts: false);
+            var result = await bad.WriteIfChangedAsync(["broken.example.com"], CancellationToken.None);
 
-            Assert.True(rewritten);
-            Assert.False(bad.LastReloadSucceeded);
+            Assert.Equal(AclWriteResult.NotApplied, result);
             var current = await File.ReadAllTextAsync(path);
             Assert.Equal(baseline, current);
             Assert.DoesNotContain("broken.example.com", current);

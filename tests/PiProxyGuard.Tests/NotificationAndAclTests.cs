@@ -87,24 +87,8 @@ public class NotificationDispatcherTests
 
 public class SquidAclWriterTests
 {
-    /// <summary>Test writer that can be told whether the reload "succeeds".</summary>
-    private sealed class TestAclWriter : SquidAclWriter
-    {
-        private readonly bool _reloadOk;
-        public int ReloadCalls { get; private set; }
-
-        public TestAclWriter(BlocklistOptions options, bool reloadOk)
-            : base(Options.Create(options), NullLogger<SquidAclWriter>.Instance)
-        {
-            _reloadOk = reloadOk;
-        }
-
-        protected override Task<bool> RunReloadCommandAsync(CancellationToken cancellationToken)
-        {
-            ReloadCalls++;
-            return Task.FromResult(_reloadOk);
-        }
-    }
+    private static SquidAclWriter CreateWriter(string aclPath, FakeSquidReloader reloader) =>
+        new(Options.Create(OptionsFor(aclPath)), reloader, NullLogger<SquidAclWriter>.Instance);
 
     private static BlocklistOptions OptionsFor(string aclPath) => new()
     {
@@ -120,12 +104,11 @@ public class SquidAclWriterTests
         try
         {
             var path = Path.Combine(dir.FullName, "blocked.acl");
-            var writer = new TestAclWriter(OptionsFor(path), reloadOk: true);
+            var writer = CreateWriter(path, new FakeSquidReloader());
 
-            var rewritten = await writer.WriteIfChangedAsync(["evil.example.com"], CancellationToken.None);
+            var result = await writer.WriteIfChangedAsync(["evil.example.com"], CancellationToken.None);
 
-            Assert.True(rewritten);
-            Assert.True(writer.LastReloadSucceeded);
+            Assert.Equal(AclWriteResult.Applied, result);
             Assert.Contains(".evil.example.com", await File.ReadAllTextAsync(path));
         }
         finally
@@ -134,8 +117,10 @@ public class SquidAclWriterTests
         }
     }
 
-    [Fact]
-    public async Task Rolls_back_to_previous_acl_when_reload_fails()
+    [Theory]
+    [InlineData(ReloadResult.Failed, 2)] // the new list, then the restored one
+    [InlineData(ReloadResult.TimedOut, 1)] // a hanging command is not run twice
+    public async Task Rolls_back_to_previous_acl_when_reload_fails(ReloadResult failure, int expectedReloads)
     {
         var dir = Directory.CreateTempSubdirectory();
         try
@@ -143,16 +128,17 @@ public class SquidAclWriterTests
             var path = Path.Combine(dir.FullName, "blocked.acl");
 
             // First write succeeds and establishes a good baseline ACL.
-            var good = new TestAclWriter(OptionsFor(path), reloadOk: true);
+            var good = CreateWriter(path, new FakeSquidReloader());
             await good.WriteIfChangedAsync(["first.example.com"], CancellationToken.None);
             var baseline = await File.ReadAllTextAsync(path);
 
             // Second write fails to reload — the file must be restored to the baseline.
-            var bad = new TestAclWriter(OptionsFor(path), reloadOk: false);
-            var rewritten = await bad.WriteIfChangedAsync(["broken.example.com"], CancellationToken.None);
+            var rejecting = new FakeSquidReloader { Result = failure };
+            var bad = CreateWriter(path, rejecting);
+            var result = await bad.WriteIfChangedAsync(["broken.example.com"], CancellationToken.None);
 
-            Assert.True(rewritten);
-            Assert.False(bad.LastReloadSucceeded);
+            Assert.Equal(AclWriteResult.NotApplied, result);
+            Assert.Equal(expectedReloads, rejecting.Calls);
             var current = await File.ReadAllTextAsync(path);
             Assert.Equal(baseline, current);
             Assert.DoesNotContain("broken.example.com", current);
