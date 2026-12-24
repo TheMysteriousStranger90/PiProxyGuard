@@ -6,6 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio">
@@ -19,6 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\PiProxyGuard.Api\PiProxyGuard.Api.csproj" />
     <ProjectReference Include="..\..\src\PiProxyGuard.Infrastructure\PiProxyGuard.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\PiProxyGuard.Web\PiProxyGuard.Web.csproj" />
   </ItemGroup>
