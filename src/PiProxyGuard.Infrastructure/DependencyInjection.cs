@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PiProxyGuard.Domain.Abstractions;
@@ -34,16 +35,7 @@ public static class DependencyInjection
     public static IServiceCollection AddPiProxyGuardInfrastructure(
         this IServiceCollection services, IConfiguration configuration)
     {
-        services.Configure<AccessLogOptions>(configuration.GetSection(AccessLogOptions.SectionName));
-        services.Configure<BlocklistOptions>(configuration.GetSection(BlocklistOptions.SectionName));
-        services.Configure<TunnelOptions>(configuration.GetSection(TunnelOptions.SectionName));
-        services.Configure<DetectionOptions>(configuration.GetSection(DetectionOptions.SectionName));
-        services.Configure<ApiOptions>(configuration.GetSection(ApiOptions.SectionName));
-        services.Configure<NotificationOptions>(configuration.GetSection(NotificationOptions.SectionName));
-        services.Configure<GeoIpOptions>(configuration.GetSection(GeoIpOptions.SectionName));
-        services.Configure<ThreatIntelOptions>(configuration.GetSection(ThreatIntelOptions.SectionName));
-        services.Configure<ReportOptions>(configuration.GetSection(ReportOptions.SectionName));
-        services.Configure<ThreatIntelScanOptions>(configuration.GetSection(ThreatIntelScanOptions.SectionName));
+        services.AddPiProxyGuardOptions(configuration);
 
         var connectionString = NormalizeSqliteConnectionString(
             configuration.GetConnectionString("Default") ?? "Data Source=piproxyguard.db");
@@ -83,11 +75,18 @@ public static class DependencyInjection
             // CircuitBreaker.SamplingDuration must be >= 2 x AttemptTimeout.
             options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(120);
         });
+
+        // Same here: the Telegram URL contains the bot token. A failed POST is not
+        // repeated, because the message may have been delivered before the error.
         services.AddHttpClient("notifications", client =>
         {
             client.Timeout = TimeSpan.FromSeconds(40);
             client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
-        }).AddStandardResilienceHandler(options => { options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(30); });
+        }).RemoveAllLoggers().AddStandardResilienceHandler(options =>
+        {
+            options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(30);
+            options.Retry.DisableForUnsafeHttpMethods();
+        });
         services.AddHttpClient("threatintel", client =>
         {
             client.Timeout = TimeSpan.FromSeconds(40);

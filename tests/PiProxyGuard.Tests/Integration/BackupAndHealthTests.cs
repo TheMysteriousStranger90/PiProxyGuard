@@ -26,8 +26,8 @@ public sealed class BackupAndHealthTests
 
         // Feed entries re-download themselves and must not travel in the backup.
         Assert.DoesNotContain(ApiFactory.FeedDomain, backup, StringComparison.Ordinal);
-        Assert.Equal(new RestoreResultDto(1, 1, 0), first);
-        Assert.Equal(new RestoreResultDto(0, 0, 2), second);
+        Assert.Equal(new RestoreResultDto(1, 1, 0, 0), first);
+        Assert.Equal(new RestoreResultDto(0, 0, 2, 0), second);
         Assert.Contains("blocked.example.com", await ApiFactory.ReadAclAsync(target.BlocklistAclPath));
     }
 

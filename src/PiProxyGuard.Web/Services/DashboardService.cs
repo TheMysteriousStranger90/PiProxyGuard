@@ -20,6 +20,9 @@ namespace PiProxyGuard.Web.Services;
 /// </summary>
 public sealed class DashboardService
 {
+    // Ten years, like the REST API; far larger values would overflow the date.
+    private const int MaxExpiryHours = 87_600;
+
     private readonly IServiceScopeFactory _scopeFactory;
 
     public DashboardService(IServiceScopeFactory scopeFactory) => _scopeFactory = scopeFactory;
@@ -87,6 +90,11 @@ public sealed class DashboardService
         if (domain is null)
         {
             return MutationResult.Fail($"'{rawDomain}' is not a valid domain.");
+        }
+
+        if (expiresInHours is < 0 or > MaxExpiryHours)
+        {
+            return MutationResult.Fail($"The TTL must be between 0 and {MaxExpiryHours} hours.");
         }
 
         using var scope = _scopeFactory.CreateScope();
@@ -321,7 +329,7 @@ public sealed class DashboardService
             s.MinimumSeverity.ToString(),
             s.TelegramEnabled,
             !string.IsNullOrWhiteSpace(s.TelegramBotToken),
-            Mask(s.TelegramBotToken),
+            SecretMask.Preview(s.TelegramBotToken),
             s.TelegramChatId,
             s.EmailEnabled,
             s.EmailHost,
@@ -342,7 +350,13 @@ public sealed class DashboardService
         var store = scope.ServiceProvider.GetRequiredService<INotificationSettingsStore>();
         var current = await store.GetAsync(ct).ConfigureAwait(false);
 
+        if (input.EmailPort is < 0 or > 65_535)
+        {
+            return MutationResult.Fail("The e-mail port must be between 1 and 65535.");
+        }
+
         var severity = Enum.TryParse<NotificationSeverity>(input.MinimumSeverity, true, out var parsed)
+                       && Enum.IsDefined(parsed)
             ? parsed
             : current.MinimumSeverity;
 
@@ -417,18 +431,6 @@ public sealed class DashboardService
             : MutationResult.Fail($"{sender.Channel} test failed — check the token/credentials and the server logs.");
     }
 
-    private static string? Mask(string? secret)
-    {
-        if (string.IsNullOrWhiteSpace(secret))
-        {
-            return null;
-        }
-
-        var trimmed = secret.Trim();
-        var tail = trimmed.Length <= 4 ? trimmed : trimmed[^4..];
-        return $"\u2022\u2022\u2022{tail}";
-    }
-
     // ---- security / integration settings ---------------------------------
 
     public async Task<SecuritySettingsViewModel> GetSecuritySettingsAsync(CancellationToken ct = default)
@@ -444,9 +446,9 @@ public sealed class DashboardService
             geoIp.IsEnabled,
             s.UrlhausEnabled,
             s.VirusTotalConfigured,
-            Mask(s.VirusTotalApiKey),
+            SecretMask.Preview(s.VirusTotalApiKey),
             s.AbuseIpDbConfigured,
-            Mask(s.AbuseIpDbApiKey),
+            SecretMask.Preview(s.AbuseIpDbApiKey),
             s.AbuseIpDbScoreThreshold,
             s.DailyDigestEnabled,
             s.DailyReportHour,

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PiProxyGuard.Api.Contracts;
@@ -96,6 +97,36 @@ public sealed class BlocklistFeedTests : IDisposable
         var entries = await _client.GetFromJsonAsync<List<BlockedDomainDto>>("/api/blocklist?search=example.com");
         var entry = Assert.Single(entries!);
         Assert.Equal(("a.example.com", "Manual", "mine"), (entry.Domain, entry.Source, entry.Reason));
+    }
+
+    [Fact]
+    public async Task Feed_with_a_blank_url_is_switched_off()
+    {
+        Publish(first: "a.example.com", second: "b.example.com");
+        await RefreshAsync();
+
+        // Lists in appsettings cannot be shortened by an environment variable, only blanked.
+        using var host = _factory.WithWebHostBuilder(builder => builder.UseSetting("Blocklist:Feeds:1:Url", ""));
+        using var client = host.CreateClient();
+        using var response = await client.PostAsync("/api/blocklist/refresh", content: null);
+
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(0, result.GetProperty("failedFeeds").GetArrayLength());
+        Assert.Equal(["a.example.com"], await ApiFactory.ReadAclAsync(_factory.BlocklistAclPath));
+    }
+
+    [Fact]
+    public async Task Entries_stay_when_every_feed_is_switched_off()
+    {
+        Publish(first: "a.example.com", second: "b.example.com");
+        await RefreshAsync();
+
+        using var host = _factory.WithWebHostBuilder(builder => builder
+            .UseSetting("Blocklist:Feeds:0:Url", "").UseSetting("Blocklist:Feeds:1:Url", ""));
+        using var client = host.CreateClient();
+        using var response = await client.PostAsync("/api/blocklist/refresh", content: null);
+
+        Assert.Equal(["a.example.com", "b.example.com"], await ApiFactory.ReadAclAsync(_factory.BlocklistAclPath));
     }
 
     [Fact]

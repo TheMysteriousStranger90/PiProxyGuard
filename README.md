@@ -129,7 +129,7 @@ both apply migrations on startup, so start order does not matter).
 | `GET /api/threat-intel/check?domain=` | Look a domain up against all enabled threat-intel providers |
 | `GET /api/diagnostics` | Self-diagnostics (db, ingestion, blocklist, ACL); 503 when unhealthy |
 | `GET /api/reports/digest?period=day\|week\|month` | Human-readable traffic + security digest |
-| `GET /api/backup/export` · `POST /api/backup/import` | Export / restore manual rules + allowlist as JSON |
+| `GET /api/backup/export` · `POST /api/backup/import` | Export / restore manual rules, allowlist and tunneled domains as JSON; unusable entries are skipped |
 | `GET/PUT /api/notifications/settings` | Read / update Telegram + e-mail settings (secrets are write-only) |
 | `POST /api/notifications/test` `{ "channel": "Telegram" }` | Send a test message |
 | `GET/PUT /api/security/settings` | Read / update GeoIP paths, threat-intel keys, digest schedule, background-scan settings (API keys write-only) |
@@ -142,6 +142,9 @@ Swagger UI: `http://<pi>:5080/swagger`. All settings are also editable from the 
 Edits to the blocklist, allowlist and tunnel (including `refresh` and `import`) answer `502` when the
 change was saved but Squid could not be updated. The proxy keeps running on the previous list, the
 Worker retries automatically, and `journalctl` shows the reason.
+
+Errors have the form `{ "error": "..." }`. All times are UTC and end with `Z`; a time you send without a
+zone is taken as UTC.
 
 Hardening for `/api` (all optional, off by default):
 
@@ -180,6 +183,9 @@ Hardening for `/api` (all optional, off by default):
 **Blocklist feeds.** If any feed cannot be read, existing feed entries stay blocked and new ones are
 still added; removals wait until every feed answers again. The `malware-filter` feed is a key-less
 mirror of URLhaus, because abuse.ch now requires a personal Auth-Key for direct downloads.
+
+To switch a feed off through an environment variable, blank its URL (`Blocklist__Feeds__1__Url=`). Intervals
+and batch sizes are checked on startup: an impossible value stops the service with a message that names it.
 
 **Notifications.** Telegram and e-mail (SMTP) alerts are configured at runtime from the
 dashboard **Settings** page and stored in the database — no `appsettings` edit, no restart.

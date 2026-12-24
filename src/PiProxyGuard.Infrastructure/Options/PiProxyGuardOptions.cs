@@ -19,7 +19,7 @@ public class AccessLogOptions
 
 public class BlocklistFeedOptions
 {
-    /// <summary>Feed URL to download.</summary>
+    /// <summary>Feed URL to download. Blank = feed switched off (handy for environment overrides).</summary>
     public string Url { get; set; } = string.Empty;
 
     /// <summary>Payload format: "hosts", "plain" or "html".</summary>

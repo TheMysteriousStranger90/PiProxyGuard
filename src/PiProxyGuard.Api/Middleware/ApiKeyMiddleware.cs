@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Options;
 using PiProxyGuard.Infrastructure.Options;
 
@@ -13,23 +15,26 @@ public class ApiKeyMiddleware
     private const string HeaderName = "X-Api-Key";
 
     private readonly RequestDelegate _next;
-    private readonly string? _apiKey;
+    private readonly byte[]? _apiKeyHash;
 
     public ApiKeyMiddleware(RequestDelegate next, IOptions<ApiOptions> options)
     {
         _next = next;
-        _apiKey = options.Value.ApiKey;
+        _apiKeyHash = string.IsNullOrEmpty(options.Value.ApiKey) ? null : Hash(options.Value.ApiKey);
     }
 
     public async Task InvokeAsync(HttpContext context)
     {
-        if (string.IsNullOrEmpty(_apiKey) || !IsProtectedPath(context.Request.Path))
+        if (_apiKeyHash is null || !IsProtectedPath(context.Request.Path))
         {
             await _next(context);
             return;
         }
 
-        if (!context.Request.Headers.TryGetValue(HeaderName, out var provided) || provided != _apiKey)
+        // Comparing hashes in constant time reveals neither the key nor its length through
+        // the response time.
+        if (!context.Request.Headers.TryGetValue(HeaderName, out var provided)
+            || !CryptographicOperations.FixedTimeEquals(Hash(provided.ToString()), _apiKeyHash))
         {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             await context.Response.WriteAsJsonAsync(new { error = "Missing or invalid API key." });
@@ -38,6 +43,8 @@ public class ApiKeyMiddleware
 
         await _next(context);
     }
+
+    private static byte[] Hash(string key) => SHA256.HashData(Encoding.UTF8.GetBytes(key));
 
     // Only the REST API under /api is key-protected. The Blazor dashboard, its
     // SignalR hub and static assets, plus /health, /swagger and /metrics, stay open.

@@ -25,14 +25,16 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 
     public const string SecondFeedHost = "second-feed.test";
 
-    private static readonly string[] OfflineClients = ["notifications", "threatintel"];
-
     private readonly string _directory =
         Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"ppg-api-{Guid.NewGuid():N}")).FullName;
 
     /// <summary>What a blocklist feed answers. Replace it to simulate changed or broken feeds.</summary>
     public Func<HttpRequestMessage, HttpResponseMessage> FeedResponse { get; set; } =
         _ => StubHttpMessageHandler.Text($"0.0.0.0 {FeedDomain}\n");
+
+    /// <summary>What the notification services (Telegram) answer.</summary>
+    public Func<HttpRequestMessage, HttpResponseMessage> NotificationResponse { get; set; } =
+        _ => new HttpResponseMessage(HttpStatusCode.NotFound);
 
     public string DatabasePath => Path.Combine(_directory, "test.db");
 
@@ -86,11 +88,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             services.AddHttpClient("blocklists").ConfigurePrimaryHttpMessageHandler(() =>
                 new StubHttpMessageHandler(request => FeedResponse(request)));
 
-            foreach (var name in OfflineClients)
-            {
-                services.AddHttpClient(name).ConfigurePrimaryHttpMessageHandler(() =>
-                    new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
-            }
+            services.AddHttpClient("notifications").ConfigurePrimaryHttpMessageHandler(() =>
+                new StubHttpMessageHandler(request => NotificationResponse(request)));
+            services.AddHttpClient("threatintel").ConfigurePrimaryHttpMessageHandler(() =>
+                new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
         });
     }
 

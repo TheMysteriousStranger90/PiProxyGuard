@@ -49,4 +49,8 @@ public interface IBlockedDomainRepository : IRepository<BlockedDomain>
     /// </summary>
     Task<IReadOnlySet<string>> FindActiveDomainNamesAsync(
         IReadOnlyCollection<string> domains, CancellationToken cancellationToken = default);
+
+    /// <summary>Which of the given names are listed at all, active or not.</summary>
+    Task<IReadOnlySet<string>> FindDomainNamesAsync(
+        IReadOnlyCollection<string> domains, CancellationToken cancellationToken = default);
 }

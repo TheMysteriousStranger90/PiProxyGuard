@@ -96,7 +96,7 @@ public class BlocklistUpdater
         var failedFeeds = new List<string>();
         var client = _httpClientFactory.CreateClient("blocklists");
 
-        foreach (var feed in _options.Feeds)
+        foreach (var feed in ActiveFeeds)
         {
             var name = DisplayName(feed.Url);
             try
@@ -128,6 +128,9 @@ public class BlocklistUpdater
         return (domains, failedFeeds);
     }
 
+    private IEnumerable<BlocklistFeedOptions> ActiveFeeds =>
+        _options.Feeds.Where(feed => !string.IsNullOrWhiteSpace(feed.Url));
+
     /// <summary>
     /// Host and file name of a feed URL. The path in between is left out because some
     /// providers (abuse.ch exports) carry the personal access key there.
@@ -149,7 +152,7 @@ public class BlocklistUpdater
     private async Task SyncFeedDomainsAsync(
         HashSet<string> feedDomains, List<string> failedFeeds, CancellationToken cancellationToken)
     {
-        if (_options.Feeds.Count == 0)
+        if (!ActiveFeeds.Any())
         {
             return;
         }

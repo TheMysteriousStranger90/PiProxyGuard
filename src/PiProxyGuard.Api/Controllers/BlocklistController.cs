@@ -33,8 +33,13 @@ public class BlocklistController : ControllerBase
         count = Math.Clamp(count, 1, 1000);
 
         BlockSource? parsedSource = null;
-        if (!string.IsNullOrEmpty(source) && Enum.TryParse<BlockSource>(source, true, out var value))
+        if (!string.IsNullOrEmpty(source))
         {
+            if (!Enum.TryParse<BlockSource>(source, true, out var value) || !Enum.IsDefined(value))
+            {
+                return BadRequest(new { error = $"'{source}' is not a valid source (Manual, Feed, Auto)." });
+            }
+
             parsedSource = value;
         }
 

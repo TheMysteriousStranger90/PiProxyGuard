@@ -97,15 +97,23 @@ public class BlockedDomainRepository : Repository<BlockedDomain>, IBlockedDomain
                         && d.ExpiresAtUtc != null && d.ExpiresAtUtc <= nowUtc)
             .ToListAsync(cancellationToken);
 
-    public async Task<IReadOnlySet<string>> FindActiveDomainNamesAsync(
-        IReadOnlyCollection<string> domains, CancellationToken cancellationToken = default)
+    public Task<IReadOnlySet<string>> FindActiveDomainNamesAsync(
+        IReadOnlyCollection<string> domains, CancellationToken cancellationToken = default) =>
+        FindNamesAsync(Set.Where(d => d.IsActive), domains, cancellationToken);
+
+    public Task<IReadOnlySet<string>> FindDomainNamesAsync(
+        IReadOnlyCollection<string> domains, CancellationToken cancellationToken = default) =>
+        FindNamesAsync(Set, domains, cancellationToken);
+
+    private static async Task<IReadOnlySet<string>> FindNamesAsync(
+        IQueryable<BlockedDomain> entries, IReadOnlyCollection<string> domains, CancellationToken cancellationToken)
     {
         var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var batch in domains.Chunk(BatchSize))
         {
             var names = batch.ToList();
-            found.UnionWith(await Set
-                .Where(d => d.IsActive && EF.Parameter(names).Contains(d.Domain))
+            found.UnionWith(await entries
+                .Where(d => EF.Parameter(names).Contains(d.Domain))
                 .Select(d => d.Domain)
                 .ToListAsync(cancellationToken));
         }

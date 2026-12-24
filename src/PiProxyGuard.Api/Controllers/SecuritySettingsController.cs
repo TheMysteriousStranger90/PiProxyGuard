@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using PiProxyGuard.Api.Contracts;
 using PiProxyGuard.Domain.Abstractions;
+using PiProxyGuard.Domain.Common;
 
 namespace PiProxyGuard.Api.Controllers;
 
@@ -73,9 +74,9 @@ public class SecuritySettingsController : ControllerBase
         s.GeoIpAsnDatabasePath,
         s.UrlhausEnabled,
         s.VirusTotalConfigured,
-        Mask(s.VirusTotalApiKey),
+        SecretMask.Preview(s.VirusTotalApiKey),
         s.AbuseIpDbConfigured,
-        Mask(s.AbuseIpDbApiKey),
+        SecretMask.Preview(s.AbuseIpDbApiKey),
         s.AbuseIpDbScoreThreshold,
         s.DailyDigestEnabled,
         s.DailyReportHour,
@@ -90,16 +91,4 @@ public class SecuritySettingsController : ControllerBase
 
     private static string? Blank(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    private static string? Mask(string? secret)
-    {
-        if (string.IsNullOrWhiteSpace(secret))
-        {
-            return null;
-        }
-
-        var trimmed = secret.Trim();
-        var tail = trimmed.Length <= 4 ? trimmed : trimmed[^4..];
-        return $"\u2022\u2022\u2022{tail}";
-    }
 }
