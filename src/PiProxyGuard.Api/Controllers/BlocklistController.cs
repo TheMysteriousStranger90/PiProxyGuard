@@ -97,7 +97,10 @@ public class BlocklistController : ControllerBase
         return NoContent();
     }
 
-    /// <summary>Forces an immediate re-download of all blocklist feeds.</summary>
+    /// <summary>
+    /// Forces an immediate re-download of all blocklist feeds. Feeds that could not be
+    /// read are listed in failedFeeds; existing feed entries are kept in that case.
+    /// </summary>
     [HttpPost("refresh")]
     public async Task<ActionResult<object>> Refresh(CancellationToken cancellationToken)
     {
@@ -106,7 +109,8 @@ public class BlocklistController : ControllerBase
         {
             result.TotalActiveDomains,
             result.FeedDomains,
-            result.AclRewritten
+            result.AclRewritten,
+            result.FailedFeeds
         });
     }
 }

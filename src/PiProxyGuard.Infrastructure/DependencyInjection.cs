@@ -68,13 +68,15 @@ public static class DependencyInjection
         // total timeouts, and a circuit breaker) so a flaky feed mirror or
         // notification endpoint can never hang or crash the Worker. Every
         // client advertises a dynamic "PiProxyGuard/<version>" User-Agent.
+        // The built-in request logging of the blocklists client is off because it prints
+        // the URL path, which may hold a personal feed key; BlocklistUpdater logs instead.
         services.AddHttpClient("blocklists", client =>
         {
             // Blocklist feeds can be large; give the overall request plenty of
             // time and leave the per-attempt/total budgets to the resilience handler.
             client.Timeout = TimeSpan.FromSeconds(150);
             client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
-        }).AddStandardResilienceHandler(options =>
+        }).RemoveAllLoggers().AddStandardResilienceHandler(options =>
         {
             options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(60);
             options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(120);

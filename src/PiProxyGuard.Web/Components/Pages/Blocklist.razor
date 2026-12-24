@@ -145,6 +145,11 @@
         {
             var result = await Dashboard.RefreshFeedsAsync();
             _info = $"Feeds refreshed — {Format.Number(result.TotalActiveDomains)} active domains ({Format.Number(result.FeedDomains)} from feeds).";
+            if (result.FailedFeeds.Count > 0)
+            {
+                _error = $"Could not read: {string.Join(", ", result.FailedFeeds)}. Existing feed entries were kept.";
+            }
+
             await LoadAsync();
         }
         finally

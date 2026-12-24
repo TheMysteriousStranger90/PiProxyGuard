@@ -157,7 +157,7 @@ Hardening for `/api` (all optional, off by default):
   "ReloadCommand": "squid -k reconfigure",
   "Feeds": [
     { "Url": "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts", "Format": "hosts" },
-    { "Url": "https://urlhaus.abuse.ch/downloads/hostfile/", "Format": "hosts" },
+    { "Url": "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-hosts.txt", "Format": "hosts" },
     // HTML feeds are parsed with AngleSharp using a CSS selector:
     { "Url": "https://example.com/threats.html", "Format": "html", "CssSelector": "table#threats td.domain" }
   ]
@@ -172,6 +172,10 @@ Hardening for `/api` (all optional, off by default):
   "UseHttpsRedirection": false  // true = HSTS + HTTP->HTTPS (needs an HTTPS endpoint)
 }
 ```
+
+**Blocklist feeds.** If any feed cannot be read, existing feed entries stay blocked and new ones are
+still added; removals wait until every feed answers again. The `malware-filter` feed is a key-less
+mirror of URLhaus, because abuse.ch now requires a personal Auth-Key for direct downloads.
 
 **Notifications.** Telegram and e-mail (SMTP) alerts are configured at runtime from the
 dashboard **Settings** page and stored in the database — no `appsettings` edit, no restart.

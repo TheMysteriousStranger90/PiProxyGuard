@@ -17,13 +17,22 @@ namespace PiProxyGuard.Tests.Integration;
 /// </summary>
 public sealed class ApiFactory : WebApplicationFactory<Program>
 {
-    /// <summary>The one domain every stubbed blocklist feed publishes.</summary>
+    /// <summary>The one domain every stubbed blocklist feed publishes by default.</summary>
     public const string FeedDomain = "from-feed.example.net";
+
+    /// <summary>Host names of the two configured blocklist feeds.</summary>
+    public const string FirstFeedHost = "first-feed.test";
+
+    public const string SecondFeedHost = "second-feed.test";
 
     private static readonly string[] OfflineClients = ["notifications", "threatintel"];
 
     private readonly string _directory =
         Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"ppg-api-{Guid.NewGuid():N}")).FullName;
+
+    /// <summary>What a blocklist feed answers. Replace it to simulate changed or broken feeds.</summary>
+    public Func<HttpRequestMessage, HttpResponseMessage> FeedResponse { get; set; } =
+        _ => StubHttpMessageHandler.Text($"0.0.0.0 {FeedDomain}\n");
 
     public string DatabasePath => Path.Combine(_directory, "test.db");
 
@@ -56,6 +65,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:Default", ConnectionString);
         builder.UseSetting("Blocklist:AclFilePath", BlocklistAclPath);
         builder.UseSetting("Blocklist:ReloadCommand", string.Empty);
+        builder.UseSetting("Blocklist:Feeds:0:Url", $"https://{FirstFeedHost}/hosts");
+        builder.UseSetting("Blocklist:Feeds:1:Url", $"https://{SecondFeedHost}/exports/feed-auth-key/hosts.txt");
         builder.UseSetting("Tunnel:AclFilePath", TunnelAclPath);
         builder.UseSetting("Tunnel:ReloadCommand", string.Empty);
 
@@ -73,7 +84,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             }
 
             services.AddHttpClient("blocklists").ConfigurePrimaryHttpMessageHandler(() =>
-                new StubHttpMessageHandler(_ => StubHttpMessageHandler.Text($"0.0.0.0 {FeedDomain}\n")));
+                new StubHttpMessageHandler(request => FeedResponse(request)));
 
             foreach (var name in OfflineClients)
             {

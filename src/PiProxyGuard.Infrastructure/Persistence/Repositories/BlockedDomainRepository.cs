@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PiProxyGuard.Domain.Abstractions.Repositories;
 using PiProxyGuard.Domain.Entities;
@@ -8,6 +9,11 @@ namespace PiProxyGuard.Infrastructure.Persistence.Repositories;
 /// <summary>EF Core implementation of <see cref="IBlockedDomainRepository"/>.</summary>
 public class BlockedDomainRepository : Repository<BlockedDomain>, IBlockedDomainRepository
 {
+    private const string FeedReason = "blocklist feed";
+
+    // Small enough to keep each write transaction short on an SD card.
+    private const int WriteBatchSize = 2000;
+
     public BlockedDomainRepository(AppDbContext dbContext) : base(dbContext)
     {
     }
@@ -42,15 +48,46 @@ public class BlockedDomainRepository : Repository<BlockedDomain>, IBlockedDomain
             .OrderBy(d => d)
             .ToListAsync(cancellationToken);
 
-    public async Task<IReadOnlyDictionary<string, BlockedDomain>> GetFeedEntriesAsync(
-        CancellationToken cancellationToken = default) =>
+    public async Task<IReadOnlyList<string>> GetFeedDomainNamesAsync(CancellationToken cancellationToken = default) =>
         await Set.Where(d => d.Source == BlockSource.Feed)
-            .ToDictionaryAsync(d => d.Domain, cancellationToken);
-
-    public async Task<IReadOnlyList<string>> GetNonFeedDomainNamesAsync(CancellationToken cancellationToken = default) =>
-        await Set.Where(d => d.Source != BlockSource.Feed)
             .Select(d => d.Domain)
             .ToListAsync(cancellationToken);
+
+    public async Task AddFeedDomainsAsync(
+        IReadOnlyCollection<string> domains, DateTime createdAtUtc, CancellationToken cancellationToken = default)
+    {
+        foreach (var batch in domains.Chunk(WriteBatchSize))
+        {
+            var json = JsonSerializer.Serialize(batch);
+
+            // ON CONFLICT also covers the Worker and the API syncing at the same time.
+            // "WHERE true" is required by SQLite to parse an upsert after a SELECT.
+            await DbContext.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO "BlockedDomains" ("Domain", "Source", "Reason", "CreatedAtUtc", "IsActive")
+                SELECT value, {(int)BlockSource.Feed}, {FeedReason}, {createdAtUtc}, 1
+                FROM json_each({json})
+                WHERE true
+                ON CONFLICT ("Domain") DO NOTHING
+                """,
+                cancellationToken);
+        }
+    }
+
+    public async Task RemoveFeedDomainsAsync(
+        IReadOnlyCollection<string> domains, CancellationToken cancellationToken = default)
+    {
+        foreach (var batch in domains.Chunk(WriteBatchSize))
+        {
+            var names = batch.ToList();
+
+            // EF.Parameter sends the list as one JSON parameter instead of 2000 of them.
+            await Set
+                .Where(d => d.Source == BlockSource.Feed && EF.Parameter(names).Contains(d.Domain))
+                .ExecuteDeleteAsync(cancellationToken);
+        }
+    }
+
     public async Task<IReadOnlyList<BlockedDomain>> GetExpiredAutoBlocksAsync(
         DateTime nowUtc, CancellationToken cancellationToken = default) =>
         await Set
