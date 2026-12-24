@@ -70,6 +70,28 @@ public static class DomainUtils
             : domain;
     }
 
+    /// <summary>
+    /// The domain followed by its parents, most specific first:
+    /// "a.b.example.com", "b.example.com", "example.com", "com".
+    /// </summary>
+    public static IEnumerable<string> SelfAndParents(string domain)
+    {
+        var current = domain;
+        while (current.Length > 0)
+        {
+            yield return current;
+            var dot = current.IndexOf('.', StringComparison.Ordinal);
+            current = dot < 0 ? string.Empty : current[(dot + 1)..];
+        }
+    }
+
+    /// <summary>
+    /// True when the domain itself or one of its parents is in the set. Block and allow
+    /// entries cover all of their subdomains, exactly like a ".example.com" Squid entry.
+    /// </summary>
+    public static bool IsCoveredBy(string domain, IReadOnlySet<string> domains) =>
+        domains.Count > 0 && SelfAndParents(domain).Any(domains.Contains);
+
     private static bool IsValidHost(string value) =>
         value.Length is > 0 and <= 253 &&
         Uri.CheckHostName(value) is UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6;

@@ -104,7 +104,7 @@ public class BackupController : ControllerBase
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        await _updater.UpdateAsync(cancellationToken);
+        await _updater.RebuildAclAsync(cancellationToken);
 
         return new RestoreResultDto(blockedImported, allowedImported, skipped);
     }

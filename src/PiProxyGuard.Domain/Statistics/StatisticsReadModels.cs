@@ -66,12 +66,9 @@ public sealed record HostPerformance(
 /// <summary>Per-client aggregates over a detection window.</summary>
 public sealed record ClientWindowStat(string ClientIp, int Requests, long Bytes, int Denied);
 
-/// <summary>A client that contacted a blocklisted domain within a window.</summary>
-public sealed record BlockedDomainContact(string ClientIp, string Domain, int Count);
-
 /// <summary>
 /// Distinct hosts a client contacted in a window, with their per-host request
-/// counts. Used by content-aware detectors (DGA / suspicious-domain).
+/// counts. Used by content-aware detectors (blocklisted and suspicious domains).
 /// </summary>
 public sealed record ClientHostContacts(string ClientIp, IReadOnlyList<HostHit> Hosts);
 

@@ -16,6 +16,7 @@ public class SuspiciousActivityDetectorTests : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly AppDbContext _dbContext;
+    private readonly OfflineBlocklistUpdater _updater = new();
 
     private static readonly DetectionOptions Options = new()
     {
@@ -114,7 +115,7 @@ public class SuspiciousActivityDetectorTests : IDisposable
 
     private SuspiciousActivityDetector CreateDetector() =>
         new(new UnitOfWork(_dbContext), Microsoft.Extensions.Options.Options.Create(Options),
-            new ClientProfileResolver(Options), new NoopNotificationDispatcher(),
+            new ClientProfileResolver(Options), new NoopNotificationDispatcher(), _updater.Create(_dbContext),
             NullLogger<SuspiciousActivityDetector>.Instance);
 
     private void AddEntries(
@@ -142,5 +143,6 @@ public class SuspiciousActivityDetectorTests : IDisposable
     {
         _dbContext.Dispose();
         _connection.Dispose();
+        _updater.Dispose();
     }
 }

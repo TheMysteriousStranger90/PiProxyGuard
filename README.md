@@ -121,7 +121,7 @@ both apply migrations on startup, so start order does not matter).
 | `GET /api/alerts?onlyUnacknowledged=true` | Suspicious-activity alerts |
 | `POST /api/alerts/{id}/acknowledge` | Close an alert |
 | `GET /api/blocklist?source=Manual&search=ads` | Browse the blocklist |
-| `POST /api/blocklist` `{ "domain": "ads.example.com", "reason": "...", "expiresInHours": 24 }` | Block a domain (ACL rewritten immediately); optional TTL |
+| `POST /api/blocklist` `{ "domain": "ads.example.com", "reason": "...", "expiresInHours": 24 }` | Block a domain (ACL rewritten immediately); optional TTL, released within 5 minutes after it expires |
 | `DELETE /api/blocklist/{id}` | Unblock |
 | `POST /api/blocklist/refresh` | Re-download all feeds now |
 | `GET/POST/DELETE /api/allowlist` | Manage the allowlist — domains that must never be blocked |

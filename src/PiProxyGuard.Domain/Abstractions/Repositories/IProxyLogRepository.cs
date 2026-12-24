@@ -51,10 +51,6 @@ public interface IProxyLogRepository : IRepository<ProxyLogEntry>
     Task<IReadOnlyList<ClientWindowStat>> GetClientWindowStatsAsync(
         DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default);
 
-    /// <summary>Clients that contacted an active blocklisted domain within the window.</summary>
-    Task<IReadOnlyList<BlockedDomainContact>> GetBlockedDomainContactsAsync(
-        DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default);
-
     /// <summary>Bulk-deletes entries older than the cutoff. Returns rows removed.</summary>
     Task<int> DeleteOlderThanAsync(DateTime cutoffUtc, CancellationToken cancellationToken = default);
     /// <summary>

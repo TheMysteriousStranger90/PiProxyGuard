@@ -18,6 +18,7 @@ public class AllowlistAndAutoBlockTests : IDisposable
 
     private readonly SqliteConnection _connection;
     private readonly AppDbContext _dbContext;
+    private readonly OfflineBlocklistUpdater _updater = new();
 
     public AllowlistAndAutoBlockTests()
     {
@@ -41,7 +42,7 @@ public class AllowlistAndAutoBlockTests : IDisposable
     }
 
     [Fact]
-    public async Task Expired_auto_blocks_are_returned_for_sweeping()
+    public async Task Expired_manual_and_auto_blocks_are_returned_for_release()
     {
         var repo = new BlockedDomainRepository(_dbContext);
         var now = DateTime.UtcNow;
@@ -58,14 +59,17 @@ public class AllowlistAndAutoBlockTests : IDisposable
         repo.Add(new BlockedDomain
         {
             Domain = "manual.example.com", Source = BlockSource.Manual, IsActive = true,
-            CreatedAtUtc = now, ExpiresAtUtc = now.AddHours(-1) // manual never expires
+            CreatedAtUtc = now, ExpiresAtUtc = now.AddHours(-1)
+        });
+        repo.Add(new BlockedDomain
+        {
+            Domain = "forever.example.com", Source = BlockSource.Manual, IsActive = true, CreatedAtUtc = now
         });
         await _dbContext.SaveChangesAsync();
 
-        var expired = await repo.GetExpiredAutoBlocksAsync(now);
+        var expired = await repo.GetExpiredBlocksAsync(now);
 
-        Assert.Single(expired);
-        Assert.Equal("temp.example.com", expired[0].Domain);
+        Assert.Equal(["manual.example.com", "temp.example.com"], expired.Select(d => d.Domain).Order());
     }
 
     [Fact]
@@ -112,7 +116,7 @@ public class AllowlistAndAutoBlockTests : IDisposable
         };
         return new SuspiciousActivityDetector(
             new UnitOfWork(_dbContext), Options.Create(options),
-            new ClientProfileResolver(options), new NoopNotificationDispatcher(),
+            new ClientProfileResolver(options), new NoopNotificationDispatcher(), _updater.Create(_dbContext),
             NullLogger<SuspiciousActivityDetector>.Instance);
     }
 
@@ -140,5 +144,6 @@ public class AllowlistAndAutoBlockTests : IDisposable
     {
         _dbContext.Dispose();
         _connection.Dispose();
+        _updater.Dispose();
     }
 }

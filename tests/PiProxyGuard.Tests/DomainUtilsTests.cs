@@ -38,4 +38,18 @@ public class DomainUtilsTests
     {
         Assert.Null(DomainUtils.NormalizeDomain(raw));
     }
+
+    [Theory]
+    [InlineData("example.com", true)]
+    [InlineData("a.b.example.com", true)]
+    [InlineData("A.Example.COM", true)]
+    [InlineData("notexample.com", false)]
+    [InlineData("com", false)]
+    [InlineData("", false)]
+    public void Entry_covers_itself_and_its_subdomains(string domain, bool expected)
+    {
+        var entries = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "example.com", "other.net" };
+
+        Assert.Equal(expected, DomainUtils.IsCoveredBy(domain, entries));
+    }
 }

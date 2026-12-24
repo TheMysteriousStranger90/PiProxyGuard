@@ -74,14 +74,14 @@ public class BlocklistController : ControllerBase
 
         _unitOfWork.BlockedDomains.Add(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        await _updater.UpdateAsync(cancellationToken);
+        await _updater.RebuildAclAsync(cancellationToken);
 
         var dto = new BlockedDomainDto(
             entity.Id, entity.Domain, entity.Source.ToString(), entity.Reason, entity.CreatedAtUtc, entity.IsActive, entity.ExpiresAtUtc);
         return CreatedAtAction(nameof(GetBlockedDomains), new { search = entity.Domain }, dto);
     }
 
-    /// <summary>Removes a manually blocked domain (feed entries reappear on the next update).</summary>
+    /// <summary>Removes a block. Feed entries reappear on the next feed update; allowlist the domain to prevent that.</summary>
     [HttpDelete("{id:long}")]
     public async Task<IActionResult> RemoveBlockedDomain(long id, CancellationToken cancellationToken)
     {
@@ -93,7 +93,7 @@ public class BlocklistController : ControllerBase
 
         _unitOfWork.BlockedDomains.Remove(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        await _updater.UpdateAsync(cancellationToken);
+        await _updater.RebuildAclAsync(cancellationToken);
         return NoContent();
     }
 

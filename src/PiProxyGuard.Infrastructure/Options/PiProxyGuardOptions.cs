@@ -121,8 +121,8 @@ public class DetectionOptions
     public bool AutoBlockSuspiciousHosts { get; set; }
 
     /// <summary>
-    /// Lifetime of an automatic block. After it elapses the auto-block sweep
-    /// removes the entry. 0 = permanent auto-blocks.
+    /// Lifetime of an automatic block. The entry is removed within minutes after it
+    /// elapses. 0 = permanent auto-blocks.
     /// </summary>
     public int AutoBlockTtlHours { get; set; } = 24;
 

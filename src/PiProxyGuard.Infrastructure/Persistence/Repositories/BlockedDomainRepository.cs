@@ -12,7 +12,7 @@ public class BlockedDomainRepository : Repository<BlockedDomain>, IBlockedDomain
     private const string FeedReason = "blocklist feed";
 
     // Small enough to keep each write transaction short on an SD card.
-    private const int WriteBatchSize = 2000;
+    private const int BatchSize = 2000;
 
     public BlockedDomainRepository(AppDbContext dbContext) : base(dbContext)
     {
@@ -56,7 +56,7 @@ public class BlockedDomainRepository : Repository<BlockedDomain>, IBlockedDomain
     public async Task AddFeedDomainsAsync(
         IReadOnlyCollection<string> domains, DateTime createdAtUtc, CancellationToken cancellationToken = default)
     {
-        foreach (var batch in domains.Chunk(WriteBatchSize))
+        foreach (var batch in domains.Chunk(BatchSize))
         {
             var json = JsonSerializer.Serialize(batch);
 
@@ -77,7 +77,7 @@ public class BlockedDomainRepository : Repository<BlockedDomain>, IBlockedDomain
     public async Task RemoveFeedDomainsAsync(
         IReadOnlyCollection<string> domains, CancellationToken cancellationToken = default)
     {
-        foreach (var batch in domains.Chunk(WriteBatchSize))
+        foreach (var batch in domains.Chunk(BatchSize))
         {
             var names = batch.ToList();
 
@@ -88,9 +88,28 @@ public class BlockedDomainRepository : Repository<BlockedDomain>, IBlockedDomain
         }
     }
 
-    public async Task<IReadOnlyList<BlockedDomain>> GetExpiredAutoBlocksAsync(
+    // Naming both sources instead of "not Feed" lets SQLite use the (Source, ExpiresAtUtc)
+    // index; this runs on every edit and must not scan ~90k feed rows.
+    public async Task<IReadOnlyList<BlockedDomain>> GetExpiredBlocksAsync(
         DateTime nowUtc, CancellationToken cancellationToken = default) =>
         await Set
-            .Where(d => d.Source == BlockSource.Auto && d.ExpiresAtUtc != null && d.ExpiresAtUtc <= nowUtc)
+            .Where(d => (d.Source == BlockSource.Manual || d.Source == BlockSource.Auto)
+                        && d.ExpiresAtUtc != null && d.ExpiresAtUtc <= nowUtc)
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlySet<string>> FindActiveDomainNamesAsync(
+        IReadOnlyCollection<string> domains, CancellationToken cancellationToken = default)
+    {
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var batch in domains.Chunk(BatchSize))
+        {
+            var names = batch.ToList();
+            found.UnionWith(await Set
+                .Where(d => d.IsActive && EF.Parameter(names).Contains(d.Domain))
+                .Select(d => d.Domain)
+                .ToListAsync(cancellationToken));
+        }
+
+        return found;
+    }
 }

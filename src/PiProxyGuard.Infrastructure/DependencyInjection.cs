@@ -149,6 +149,8 @@ public static class DependencyInjection
                 sp.GetRequiredService<AbuseIpDbThreatIntelClient>(),
             }));
 
+        services.AddScoped<ThreatIntelScanner>();
+
         services.AddSingleton<IDomainCategorizer, RuleBasedDomainCategorizer>();
         services.AddScoped<DigestReportBuilder>();
         services.AddScoped<SystemDiagnostics>();

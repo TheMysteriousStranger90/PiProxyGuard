@@ -203,24 +203,6 @@ public class ProxyLogRepository : Repository<ProxyLogEntry>, IProxyLogRepository
         return rows.Select(x => new ClientWindowStat(x.ClientIp, x.Requests, x.Bytes, x.Denied)).ToList();
     }
 
-    public async Task<IReadOnlyList<BlockedDomainContact>> GetBlockedDomainContactsAsync(
-        DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)
-    {
-        // Join in SQL so the full blocklist is never loaded into memory.
-        var rows = await InRange(fromUtc, toUtc)
-            .Where(e => e.Host != "")
-            .Join(
-                DbContext.BlockedDomains.Where(d => d.IsActive),
-                entry => entry.Host,
-                blocked => blocked.Domain,
-                (entry, blocked) => new { entry.ClientIp, blocked.Domain })
-            .GroupBy(x => new { x.ClientIp, x.Domain })
-            .Select(g => new { g.Key.ClientIp, g.Key.Domain, Count = g.Count() })
-            .ToListAsync(cancellationToken);
-
-        return rows.Select(x => new BlockedDomainContact(x.ClientIp, x.Domain, x.Count)).ToList();
-    }
-
     public async Task<int> DeleteOlderThanAsync(DateTime cutoffUtc, CancellationToken cancellationToken = default) =>
         await Set.Where(e => e.TimestampUtc < cutoffUtc).ExecuteDeleteAsync(cancellationToken);
 

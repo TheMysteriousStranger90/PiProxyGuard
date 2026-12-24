@@ -2,8 +2,11 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PiProxyGuard.Domain.Abstractions;
 using PiProxyGuard.Domain.Abstractions.Repositories;
+using PiProxyGuard.Domain.Common;
 using PiProxyGuard.Domain.Entities;
 using PiProxyGuard.Domain.Enums;
+using PiProxyGuard.Domain.Statistics;
+using PiProxyGuard.Infrastructure.Blocklists;
 using PiProxyGuard.Infrastructure.Options;
 
 namespace PiProxyGuard.Infrastructure.Detection;
@@ -14,8 +17,8 @@ namespace PiProxyGuard.Infrastructure.Detection;
 /// baseline), repeated denied requests, contacts with blocklisted domains and
 /// contacts with algorithmically-generated (DGA-style) domains. Thresholds can
 /// be tuned per client via profiles. Suspicious domains can be auto-blocked
-/// with a TTL, and new alerts are pushed to the notification channels. Reads
-/// and writes go through <see cref="IUnitOfWork"/>.
+/// with a TTL, effective in Squid right away, and new alerts are pushed to the
+/// notification channels. Reads and writes go through <see cref="IUnitOfWork"/>.
 /// </summary>
 public class SuspiciousActivityDetector
 {
@@ -23,6 +26,7 @@ public class SuspiciousActivityDetector
     private readonly DetectionOptions _options;
     private readonly ClientProfileResolver _profiles;
     private readonly INotificationDispatcher _notifications;
+    private readonly BlocklistUpdater _blocklistUpdater;
     private readonly ILogger<SuspiciousActivityDetector> _logger;
 
     public SuspiciousActivityDetector(
@@ -30,12 +34,14 @@ public class SuspiciousActivityDetector
         IOptions<DetectionOptions> options,
         ClientProfileResolver profiles,
         INotificationDispatcher notifications,
+        BlocklistUpdater blocklistUpdater,
         ILogger<SuspiciousActivityDetector> logger)
     {
         _unitOfWork = unitOfWork;
         _options = options.Value;
         _profiles = profiles;
         _notifications = notifications;
+        _blocklistUpdater = blocklistUpdater;
         _logger = logger;
     }
 
@@ -77,27 +83,56 @@ public class SuspiciousActivityDetector
             alerts.AddRange(await DetectTrafficSpikesAsync(perClient, windowStartUtc, windowEndUtc, cancellationToken));
         }
 
-        alerts.AddRange(await DetectBlockedDomainContactsAsync(windowStartUtc, windowEndUtc, cancellationToken));
+        var contacts = await _unitOfWork.ProxyLogs
+            .GetClientHostContactsAsync(windowStartUtc, windowEndUtc, cancellationToken);
+        var allowlist = (await _unitOfWork.AllowedDomains.GetAllDomainNamesAsync(cancellationToken))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        alerts.AddRange(await DetectBlockedDomainContactsAsync(
+            contacts, allowlist, windowStartUtc, windowEndUtc, cancellationToken));
+
+        var autoBlocked = 0;
         if (_options.DetectSuspiciousDomains)
         {
-            alerts.AddRange(await DetectSuspiciousDomainsAsync(windowStartUtc, windowEndUtc, cancellationToken));
+            var suspiciousHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            alerts.AddRange(DetectSuspiciousDomains(
+                contacts, allowlist, suspiciousHosts, windowStartUtc, windowEndUtc));
+
+            if (_options.AutoBlockSuspiciousHosts)
+            {
+                autoBlocked = await AutoBlockAsync(suspiciousHosts, cancellationToken);
+            }
         }
 
         var newAlerts = await FilterDuplicatesAsync(alerts, cancellationToken);
-        if (newAlerts.Count > 0)
+        _unitOfWork.Alerts.AddRange(newAlerts);
+
+        // Saved even without new alerts: a repeat of a known alert is suppressed, but
+        // the domain behind it can be new and still has to be blocked.
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        try
         {
-            _unitOfWork.Alerts.AddRange(newAlerts);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
-            _logger.LogWarning("Raised {Count} suspicious-activity alerts", newAlerts.Count);
-            await NotifyAsync(newAlerts, cancellationToken);
+            if (autoBlocked > 0)
+            {
+                await _blocklistUpdater.RebuildAclAsync(cancellationToken);
+            }
+        }
+        finally
+        {
+            // The user must hear about the alerts even when the ACL cannot be written.
+            if (newAlerts.Count > 0)
+            {
+                _logger.LogWarning("Raised {Count} suspicious-activity alerts", newAlerts.Count);
+                await NotifyAsync(newAlerts, cancellationToken);
+            }
         }
 
         return newAlerts.Count;
     }
 
     private async Task<List<SuspiciousActivityAlert>> DetectTrafficSpikesAsync(
-        IReadOnlyList<Domain.Statistics.ClientWindowStat> perClient,
+        IReadOnlyList<ClientWindowStat> perClient,
         DateTime windowStartUtc, DateTime windowEndUtc, CancellationToken cancellationToken)
     {
         var baselineWindows = Math.Max(1, _options.SpikeBaselineWindows);
@@ -137,102 +172,84 @@ public class SuspiciousActivityDetector
     }
 
     private async Task<List<SuspiciousActivityAlert>> DetectBlockedDomainContactsAsync(
+        IReadOnlyList<ClientHostContacts> contacts, HashSet<string> allowlist,
         DateTime windowStartUtc, DateTime windowEndUtc, CancellationToken cancellationToken)
     {
-        var contacts = await _unitOfWork.ProxyLogs
-            .GetBlockedDomainContactsAsync(windowStartUtc, windowEndUtc, cancellationToken);
+        // A block entry covers its subdomains, so look up every contacted host together
+        // with its parents; that is still far fewer names than the whole blocklist.
+        var candidates = contacts
+            .SelectMany(client => client.Hosts)
+            .Where(hit => !DomainUtils.IsCoveredBy(hit.Host, allowlist))
+            .SelectMany(hit => DomainUtils.SelfAndParents(hit.Host))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var blocked = await _unitOfWork.BlockedDomains.FindActiveDomainNamesAsync(candidates, cancellationToken);
 
         return contacts
-            .Select(c => CreateAlert(c.ClientIp, AlertType.BlockedDomainContact, windowStartUtc, windowEndUtc,
-                $"Contacted blocklisted domain {c.Domain} ({c.Count}x)"))
+            .SelectMany(client => client.Hosts
+                .Where(hit => !DomainUtils.IsCoveredBy(hit.Host, allowlist))
+                .Select(hit => (Entry: DomainUtils.SelfAndParents(hit.Host).FirstOrDefault(blocked.Contains), hit.Count))
+                .Where(hit => hit.Entry is not null)
+                .GroupBy(hit => hit.Entry)
+                .Select(g => CreateAlert(
+                    client.ClientIp, AlertType.BlockedDomainContact, windowStartUtc, windowEndUtc,
+                    $"Contacted blocklisted domain {g.Key} ({g.Sum(hit => hit.Count)}x)")))
             .ToList();
     }
 
-    private async Task<List<SuspiciousActivityAlert>> DetectSuspiciousDomainsAsync(
-        DateTime windowStartUtc, DateTime windowEndUtc, CancellationToken cancellationToken)
+    private List<SuspiciousActivityAlert> DetectSuspiciousDomains(
+        IReadOnlyList<ClientHostContacts> contacts, HashSet<string> allowlist, HashSet<string> suspiciousHosts,
+        DateTime windowStartUtc, DateTime windowEndUtc)
     {
-        var contacts = await _unitOfWork.ProxyLogs
-            .GetClientHostContactsAsync(windowStartUtc, windowEndUtc, cancellationToken);
-
-        var allowlist = (await _unitOfWork.AllowedDomains.GetAllDomainNamesAsync(cancellationToken)).ToHashSet();
-
         var result = new List<SuspiciousActivityAlert>();
-        var autoBlocked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
         foreach (var client in contacts)
         {
             foreach (var hit in client.Hosts)
             {
-                if (!DomainEntropy.LooksAlgorithmic(hit.Host, _options.DomainEntropyThreshold, _options.DomainMinLabelLength))
-                {
-                    continue;
-                }
-
-                if (IsAllowlisted(hit.Host, allowlist))
+                if (!DomainEntropy.LooksAlgorithmic(hit.Host, _options.DomainEntropyThreshold, _options.DomainMinLabelLength)
+                    || DomainUtils.IsCoveredBy(hit.Host, allowlist))
                 {
                     continue;
                 }
 
                 result.Add(CreateAlert(client.ClientIp, AlertType.SuspiciousDomain, windowStartUtc, windowEndUtc,
                     $"Contacted algorithmically-generated domain {hit.Host} ({hit.Count}x)"));
-
-                if (_options.AutoBlockSuspiciousHosts && autoBlocked.Add(hit.Host))
-                {
-                    await AutoBlockAsync(hit.Host, cancellationToken);
-                }
+                suspiciousHosts.Add(hit.Host);
             }
         }
 
         return result;
     }
 
-    private async Task AutoBlockAsync(string host, CancellationToken cancellationToken)
+    /// <summary>Stages a block for every host that is a usable domain name and not listed yet.</summary>
+    private async Task<int> AutoBlockAsync(HashSet<string> hosts, CancellationToken cancellationToken)
     {
-        var existing = await _unitOfWork.BlockedDomains.FindByDomainAsync(host, cancellationToken);
-        if (existing is not null)
-        {
-            return;
-        }
+        // Normalizing drops IP literals, which a dstdomain ACL cannot express, and merges
+        // spellings such as "example.com" and "example.com.".
+        var domains = hosts.Select(DomainUtils.NormalizeDomain).OfType<string>().Distinct();
 
         var now = DateTime.UtcNow;
-        _unitOfWork.BlockedDomains.Add(new BlockedDomain
+        var blocked = 0;
+        foreach (var domain in domains)
         {
-            Domain = host,
-            Source = BlockSource.Auto,
-            Reason = "Auto-blocked: algorithmically-generated domain",
-            CreatedAtUtc = now,
-            IsActive = true,
-            ExpiresAtUtc = _options.AutoBlockTtlHours > 0 ? now.AddHours(_options.AutoBlockTtlHours) : null
-        });
-
-        _logger.LogWarning("Auto-blocked suspicious domain {Host}", host);
-    }
-
-    private static bool IsAllowlisted(string host, HashSet<string> allowlist)
-    {
-        if (allowlist.Count == 0)
-        {
-            return false;
-        }
-
-        var current = host;
-        while (!string.IsNullOrEmpty(current))
-        {
-            if (allowlist.Contains(current))
+            if (await _unitOfWork.BlockedDomains.FindByDomainAsync(domain, cancellationToken) is not null)
             {
-                return true;
+                continue;
             }
 
-            var dot = current.IndexOf('.', StringComparison.Ordinal);
-            if (dot < 0)
+            _unitOfWork.BlockedDomains.Add(new BlockedDomain
             {
-                break;
-            }
-
-            current = current[(dot + 1)..];
+                Domain = domain,
+                Source = BlockSource.Auto,
+                Reason = "Auto-blocked: algorithmically-generated domain",
+                CreatedAtUtc = now,
+                IsActive = true,
+                ExpiresAtUtc = _options.AutoBlockTtlHours > 0 ? now.AddHours(_options.AutoBlockTtlHours) : null
+            });
+            blocked++;
+            _logger.LogWarning("Auto-blocked suspicious domain {Host}", domain);
         }
 
-        return false;
+        return blocked;
     }
 
     private async Task NotifyAsync(List<SuspiciousActivityAlert> alerts, CancellationToken cancellationToken)

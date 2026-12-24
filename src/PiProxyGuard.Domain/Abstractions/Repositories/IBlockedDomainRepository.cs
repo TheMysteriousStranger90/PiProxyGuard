@@ -37,9 +37,16 @@ public interface IBlockedDomainRepository : IRepository<BlockedDomain>
     Task RemoveFeedDomainsAsync(IReadOnlyCollection<string> domains, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Auto-blocks (<see cref="BlockSource.Auto"/>) whose <see cref="BlockedDomain.ExpiresAtUtc"/>
-    /// is on or before <paramref name="nowUtc"/> — the temporary blocks that should be released.
+    /// Manual and automatic blocks whose <see cref="BlockedDomain.ExpiresAtUtc"/> is on or
+    /// before <paramref name="nowUtc"/> — the temporary blocks that should be released.
     /// </summary>
-    Task<IReadOnlyList<BlockedDomain>> GetExpiredAutoBlocksAsync(
+    Task<IReadOnlyList<BlockedDomain>> GetExpiredBlocksAsync(
         DateTime nowUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Which of the given names are active block entries (exact match). Lets callers test
+    /// a few hosts without loading the whole blocklist.
+    /// </summary>
+    Task<IReadOnlySet<string>> FindActiveDomainNamesAsync(
+        IReadOnlyCollection<string> domains, CancellationToken cancellationToken = default);
 }

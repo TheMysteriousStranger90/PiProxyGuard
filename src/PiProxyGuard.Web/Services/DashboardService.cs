@@ -107,7 +107,7 @@ public sealed class DashboardService
             ExpiresAtUtc = expiresInHours is > 0 ? DateTime.UtcNow.AddHours(expiresInHours.Value) : null
         });
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
-        await updater.UpdateAsync(ct).ConfigureAwait(false);
+        await updater.RebuildAclAsync(ct).ConfigureAwait(false);
         return MutationResult.Ok();
     }
 
@@ -143,7 +143,7 @@ public sealed class DashboardService
         }
 
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
-        await updater.UpdateAsync(ct).ConfigureAwait(false);
+        await updater.RebuildAclAsync(ct).ConfigureAwait(false);
         return true;
     }
 
@@ -183,7 +183,7 @@ public sealed class DashboardService
 
         uow.AllowedDomains.Add(new AllowedDomain { Domain = domain, Reason = reason, CreatedAtUtc = DateTime.UtcNow });
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
-        await updater.UpdateAsync(ct).ConfigureAwait(false);
+        await updater.RebuildAclAsync(ct).ConfigureAwait(false);
         return MutationResult.Ok();
     }
 
@@ -201,6 +201,9 @@ public sealed class DashboardService
 
         uow.AllowedDomains.Remove(entity);
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        // A full update, not just a rebuild: while a domain is allowlisted its feed entry may
+        // be missing from the database, and only the feeds can bring the block back.
         await updater.UpdateAsync(ct).ConfigureAwait(false);
         return true;
     }

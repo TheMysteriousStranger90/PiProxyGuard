@@ -7,11 +7,14 @@ using PiProxyGuard.Infrastructure.Tunneling;
 namespace PiProxyGuard.Worker.Services;
 
 /// <summary>
-/// Periodically downloads fresh blocklist feeds and updates the Squid ACL.
-/// Runs once immediately on startup, then on the configured interval.
+/// Downloads fresh blocklist feeds on startup and then on the configured interval.
+/// In between it regularly reconciles the Squid ACL with the database, which releases
+/// expired blocks on time and repairs an ACL that could not be written earlier.
 /// </summary>
 public class BlocklistUpdateService : BackgroundService
 {
+    private static readonly TimeSpan ReconcileInterval = TimeSpan.FromMinutes(5);
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly BlocklistOptions _options;
     private readonly ILogger<BlocklistUpdateService> _logger;
@@ -62,13 +65,22 @@ public class BlocklistUpdateService : BackgroundService
             _logger.LogWarning(ex, "Could not seed initial upstream-tunnel ACL file");
         }
 
+        var nextFeedUpdateUtc = DateTime.UtcNow;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
                 using var scope = _scopeFactory.CreateScope();
                 var updater = scope.ServiceProvider.GetRequiredService<BlocklistUpdater>();
-                await updater.UpdateAsync(stoppingToken);
+                if (DateTime.UtcNow >= nextFeedUpdateUtc)
+                {
+                    nextFeedUpdateUtc = DateTime.UtcNow.AddHours(_options.UpdateIntervalHours);
+                    await updater.UpdateAsync(stoppingToken);
+                }
+                else
+                {
+                    await updater.RebuildAclAsync(stoppingToken);
+                }
             }
             catch (OperationCanceledException)
             {
@@ -79,7 +91,7 @@ public class BlocklistUpdateService : BackgroundService
                 _logger.LogError(ex, "Blocklist update cycle failed");
             }
 
-            await Task.Delay(TimeSpan.FromHours(_options.UpdateIntervalHours), stoppingToken);
+            await Task.Delay(ReconcileInterval, stoppingToken);
         }
     }
 }

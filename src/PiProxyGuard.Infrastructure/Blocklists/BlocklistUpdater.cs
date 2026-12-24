@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PiProxyGuard.Domain.Abstractions;
+using PiProxyGuard.Domain.Common;
 using PiProxyGuard.Infrastructure.Options;
 using PiProxyGuard.Infrastructure.Squid;
 
@@ -13,15 +14,21 @@ namespace PiProxyGuard.Infrastructure.Blocklists;
 public record BlocklistUpdateResult(
     int TotalActiveDomains, int FeedDomains, bool AclRewritten, IReadOnlyList<string> FailedFeeds);
 
+/// <summary>Outcome of bringing the Squid ACL in line with the database.</summary>
+public record AclRebuildResult(int ActiveDomains, bool AclRewritten);
+
 /// <summary>
-/// Downloads all configured blocklist feeds, synchronizes them into the
-/// database (keeping manual/auto entries intact) and rewrites the Squid
-/// ACL file when the effective set of domains changed. An unreadable feed never
-/// removes existing entries. Persistence goes through <see cref="IUnitOfWork"/>
-/// and the blocklist repository.
+/// Keeps the Squid ACL in line with the block and allow entries in the database.
+/// <see cref="RebuildAclAsync"/> does only that and belongs after every edit;
+/// <see cref="UpdateAsync"/> downloads the configured feeds first. An unreadable
+/// feed never removes existing entries. Persistence goes through
+/// <see cref="IUnitOfWork"/> and the blocklist repository.
 /// </summary>
 public class BlocklistUpdater
 {
+    // Two overlapping rebuilds in one process would write the same file at once.
+    private static readonly SemaphoreSlim RebuildGate = new(1, 1);
+
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IUnitOfWork _unitOfWork;
     private readonly SquidAclWriter _aclWriter;
@@ -42,26 +49,44 @@ public class BlocklistUpdater
         _logger = logger;
     }
 
+    /// <summary>Downloads the feeds, synchronizes them into the database and rebuilds the ACL.</summary>
     public async Task<BlocklistUpdateResult> UpdateAsync(CancellationToken cancellationToken)
     {
         var (feedDomains, failedFeeds) = await DownloadFeedsAsync(cancellationToken);
         await SyncFeedDomainsAsync(feedDomains, failedFeeds, cancellationToken);
-
-        await SweepExpiredAutoBlocksAsync(cancellationToken);
-
-        var activeDomains = await _unitOfWork.BlockedDomains.GetActiveDomainNamesAsync(cancellationToken);
-
-        // The allowlist always wins: never emit an allowlisted domain to the ACL.
-        var allowlist = await _unitOfWork.AllowedDomains.GetAllDomainNamesAsync(cancellationToken);
-        var effectiveDomains = FilterAllowlisted(activeDomains, allowlist);
-
-        var aclRewritten = await _aclWriter.WriteIfChangedAsync(effectiveDomains, cancellationToken);
+        var acl = await RebuildAclAsync(cancellationToken);
 
         _logger.LogInformation(
-            "Blocklist update finished: {Total} active domains ({FromFeeds} from feeds, {Allowed} allowlisted), ACL rewritten: {Rewritten}",
-            effectiveDomains.Count, feedDomains.Count, activeDomains.Count - effectiveDomains.Count, aclRewritten);
+            "Blocklist update finished: {Total} active domains ({FromFeeds} from feeds), ACL rewritten: {Rewritten}",
+            acl.ActiveDomains, feedDomains.Count, acl.AclRewritten);
 
-        return new BlocklistUpdateResult(effectiveDomains.Count, feedDomains.Count, aclRewritten, failedFeeds);
+        return new BlocklistUpdateResult(acl.ActiveDomains, feedDomains.Count, acl.AclRewritten, failedFeeds);
+    }
+
+    /// <summary>
+    /// Releases expired blocks and rewrites the ACL from the database when it differs.
+    /// Never touches the network, so it is cheap enough to run after every edit.
+    /// </summary>
+    public async Task<AclRebuildResult> RebuildAclAsync(CancellationToken cancellationToken)
+    {
+        await RebuildGate.WaitAsync(cancellationToken);
+        try
+        {
+            await ReleaseExpiredBlocksAsync(cancellationToken);
+
+            // The allowlist always wins: never emit an allowlisted domain to the ACL.
+            var activeDomains = await _unitOfWork.BlockedDomains.GetActiveDomainNamesAsync(cancellationToken);
+            var allowlist = (await _unitOfWork.AllowedDomains.GetAllDomainNamesAsync(cancellationToken))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var effectiveDomains = activeDomains.Where(d => !DomainUtils.IsCoveredBy(d, allowlist)).ToList();
+
+            var rewritten = await _aclWriter.WriteIfChangedAsync(effectiveDomains, cancellationToken);
+            return new AclRebuildResult(effectiveDomains.Count, rewritten);
+        }
+        finally
+        {
+            RebuildGate.Release();
+        }
     }
 
     private async Task<(HashSet<string> Domains, List<string> FailedFeeds)> DownloadFeedsAsync(
@@ -156,9 +181,9 @@ public class BlocklistUpdater
         await repository.RemoveFeedDomainsAsync(stale, cancellationToken);
     }
 
-    private async Task SweepExpiredAutoBlocksAsync(CancellationToken cancellationToken)
+    private async Task ReleaseExpiredBlocksAsync(CancellationToken cancellationToken)
     {
-        var expired = await _unitOfWork.BlockedDomains.GetExpiredAutoBlocksAsync(DateTime.UtcNow, cancellationToken);
+        var expired = await _unitOfWork.BlockedDomains.GetExpiredBlocksAsync(DateTime.UtcNow, cancellationToken);
         if (expired.Count == 0)
         {
             return;
@@ -166,40 +191,6 @@ public class BlocklistUpdater
 
         _unitOfWork.BlockedDomains.RemoveRange(expired);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        _logger.LogInformation("Released {Count} expired auto-block(s)", expired.Count);
-    }
-
-    private static IReadOnlyList<string> FilterAllowlisted(
-        IReadOnlyList<string> domains, IReadOnlyList<string> allowlist)
-    {
-        if (allowlist.Count == 0)
-        {
-            return domains;
-        }
-
-        var allowSet = allowlist.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return domains.Where(d => !IsAllowlisted(d, allowSet)).ToList();
-    }
-
-    private static bool IsAllowlisted(string domain, HashSet<string> allowlist)
-    {
-        var current = domain;
-        while (!string.IsNullOrEmpty(current))
-        {
-            if (allowlist.Contains(current))
-            {
-                return true;
-            }
-
-            var dot = current.IndexOf('.', StringComparison.Ordinal);
-            if (dot < 0)
-            {
-                break;
-            }
-
-            current = current[(dot + 1)..];
-        }
-
-        return false;
+        _logger.LogInformation("Released {Count} expired block(s)", expired.Count);
     }
 }
