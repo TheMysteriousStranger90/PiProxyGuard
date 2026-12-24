@@ -1,11 +1,11 @@
 # PiProxyGuard
 
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![.NET](https://img.shields.io/badge/.NET-9.0-purple)
+![.NET](https://img.shields.io/badge/.NET-10.0-purple)
 ![Platform](https://img.shields.io/badge/platform-linux--arm64-lightgrey)
 ![Status](https://img.shields.io/badge/status-work%20in%20progress-orange)
 
-Home proxy statistics and protection for a Raspberry Pi, built with **.NET 9**.
+Home proxy statistics and protection for a Raspberry Pi, built with **.NET 10**.
 
 > ⚠️ This project is still under active development. Expect breaking changes between releases.
 
@@ -96,7 +96,7 @@ both apply migrations on startup, so start order does not matter).
 
 - Raspberry Pi with **64-bit OS** (Raspberry Pi OS Bookworm arm64 recommended), or any Linux host
 - **Squid** proxy installed and running
-- **.NET 9 runtime** — **not required** for the pre-built binaries (self-contained)
+- **.NET 10 runtime** — **not required** for the pre-built binaries (self-contained)
 - For **GeoIP** country statistics: free [MaxMind GeoLite2](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) account + `GeoLite2-Country.mmdb` (and optionally `GeoLite2-ASN.mmdb`)
 - For **VirusTotal** threat-intel: free API key from [virustotal.com](https://www.virustotal.com/gui/my-apikey) (4 req/min, 500 req/day on the free tier)
 - For **AbuseIPDB** threat-intel: free API key from [abuseipdb.com](https://www.abuseipdb.com/account/api)
@@ -359,7 +359,7 @@ cd src/PiProxyGuard.Api    && dotnet run          # http://localhost:5080/swagge
 
 ## Repository conventions
 
-- `Directory.Build.props` — net9.0, nullable, analyzers (`latest-recommended`), **TreatWarningsAsErrors** for every project
+- `Directory.Build.props` — net10.0, nullable, analyzers (`latest-recommended`), **TreatWarningsAsErrors** for every project
 - `Directory.Packages.props` — Central Package Management (all package versions in one place)
 - `.editorconfig` / `.gitattributes` / `nuget.config` — consistent style, line endings and a locked nuget.org source
 - `.github/workflows/ci.yml` — build + tests on every push/PR
