@@ -85,7 +85,7 @@ PiProxyGuard does everything around it:
 | `PiProxyGuard.Worker` | `BackgroundService` host: ingestion, blocklist updates, detection, scheduled reports, threat-intel scanning |
 | `PiProxyGuard.Api` | ASP.NET Core Web API + Swagger, optional API key |
 | `PiProxyGuard.Web` | Blazor Server dashboard |
-| `PiProxyGuard.Tests` | xUnit tests for parser, tailer, feeds, detector and the stats repository |
+| `PiProxyGuard.Tests` | xUnit tests: services over a real SQLite database, and API integration tests |
 
 Worker and API are separate systemd services sharing one SQLite file (WAL mode;
 both apply migrations on startup, so start order does not matter).
@@ -94,7 +94,7 @@ both apply migrations on startup, so start order does not matter).
 
 ## Prerequisites
 
-- Raspberry Pi with **64-bit OS** (Raspberry Pi OS Bookworm arm64 recommended), or any Linux host
+- Raspberry Pi with **64-bit OS** (Raspberry Pi OS Bookworm or Trixie, arm64), or any Linux host
 - **Squid** proxy installed and running
 - **.NET 10 runtime** — **not required** for the pre-built binaries (self-contained)
 - For **GeoIP** country statistics: free [MaxMind GeoLite2](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) account + `GeoLite2-Country.mmdb` (and optionally `GeoLite2-ASN.mmdb`)
@@ -126,6 +126,7 @@ both apply migrations on startup, so start order does not matter).
 | `DELETE /api/blocklist/{id}` | Unblock |
 | `POST /api/blocklist/refresh` | Re-download all feeds now |
 | `GET/POST/DELETE /api/allowlist` | Manage the allowlist — domains that must never be blocked |
+| `GET/POST/DELETE /api/tunnel` | Manage the domains sent through the [upstream tunnel](#upstream-tunnel-route-selected-domains-through-a-parent-proxy) |
 | `GET /api/stats/categories` | Traffic grouped by category (ads, tracking, social, streaming, CDN, malware) |
 | `GET /api/threat-intel/check?domain=` | Look a domain up against all enabled threat-intel providers; `status` is `Clean`, `Malicious` or `Unknown` (nobody could check it) |
 | `GET /api/diagnostics` | Self-diagnostics (db, ingestion, blocklist, ACL); 503 when unhealthy |
@@ -312,6 +313,13 @@ Open `http://<pi>:5080/` and point your devices' HTTP/HTTPS proxy at `<pi>:3128`
    }
    ```
 
+   If you add an API key there, keep it readable only for the service:
+
+   ```bash
+   sudo chown root:piproxyguard /etc/piproxyguard/appsettings.local.json
+   sudo chmod 640 /etc/piproxyguard/appsettings.local.json
+   ```
+
 4. **Install the systemd units**:
 
    ```bash
@@ -358,10 +366,12 @@ Manage the list from the dashboard's **Upstream tunnel** page (or `GET/POST/DELE
 Wire the parent proxy into `squid.conf` once:
 
 ```bash
-cd deploy/upstream-tunnel
-sudo ./setup-upstream.sh enable <host> <port>     # e.g. 10.8.0.1 8888
-sudo ./setup-upstream.sh disable                  # all domains go direct again
+sudo piproxyguard-upstream enable <host> <port>   # e.g. 10.8.0.1 8888
+sudo piproxyguard-upstream disable                # all domains go direct again
 ```
+
+The command comes with the `.deb`; otherwise run `deploy/upstream-tunnel/setup-upstream.sh` with the same
+arguments.
 
 See **[`deploy/upstream-tunnel/README.md`](deploy/upstream-tunnel/README.md)** for the full guide.
 
@@ -398,7 +408,7 @@ Point your devices' HTTP/HTTPS proxy at `<pi>:3128`.
 ## Running locally (development)
 
 ```bash
-dotnet test                                       # 81 unit tests
+dotnet test                                       # unit and API integration tests
 cd src/PiProxyGuard.Worker && dotnet run          # uses sample-logs/access.log, local sqlite + acl file
 cd src/PiProxyGuard.Api    && dotnet run          # http://localhost:5080/swagger
 ```
@@ -419,7 +429,7 @@ BASE=bookworm FROM=./piproxyguard_2.0.0_arm64.deb scripts/e2e-deb.sh   # upgrade
 - `Directory.Build.props` — net10.0, nullable, analyzers (`latest-recommended`), **TreatWarningsAsErrors** for every project
 - `Directory.Packages.props` — Central Package Management (all package versions in one place)
 - `.editorconfig` / `.gitattributes` / `nuget.config` — consistent style, line endings and a locked nuget.org source
-- `.github/workflows/ci.yml` — build + tests on every push/PR
+- `.github/workflows/ci.yml` — build + tests on every push and pull request to `master`
 - `.github/workflows/release.yml` — pushing a tag like `v1.0.0` builds, tests, publishes self-contained **linux-arm64** binaries and attaches them to a GitHub Release
 
 ---
@@ -428,7 +438,7 @@ BASE=bookworm FROM=./piproxyguard_2.0.0_arm64.deb scripts/e2e-deb.sh   # upgrade
 
 - The parser is pluggable (`IProxyLogParser`) — add a `ThreeProxyLogParser` if you switch from Squid to 3proxy.
 - Every column the parser captures is surfaced: `Method`, `ContentType`, `ResultCode` and `ElapsedMs` drive the `/methods`, `/content-types`, `/result-codes` and `/performance` endpoints.
-- SQLite WAL + shared cache handles the two processes fine at home-network scale (tens of requests/second).
+- SQLite in WAL mode handles the two processes fine at home-network scale (tens of requests/second).
 - Pair the Pi with WireGuard for remote access; the API then stays LAN-only.
 
 ---
