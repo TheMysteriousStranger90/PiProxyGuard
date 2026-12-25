@@ -141,6 +141,30 @@ public sealed class ApiInputTests : IDisposable
     }
 
     [Theory]
+    [InlineData("DELETE", "/api/blocklist/999", HttpStatusCode.NotFound)]
+    [InlineData("DELETE", "/api/allowlist/999", HttpStatusCode.NotFound)]
+    [InlineData("DELETE", "/api/tunnel/999", HttpStatusCode.NotFound)]
+    [InlineData("POST", "/api/alerts/999/acknowledge", HttpStatusCode.NotFound)]
+    [InlineData("GET", "/api/no-such-endpoint", HttpStatusCode.NotFound)]
+    [InlineData("DELETE", "/api/stats/summary", HttpStatusCode.MethodNotAllowed)]
+    [InlineData("POST", "/api/blocklist", HttpStatusCode.UnsupportedMediaType)]
+    public async Task Request_that_leads_nowhere_is_answered_with_an_error_text(
+        string method, string path, HttpStatusCode expected)
+    {
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        if (expected == HttpStatusCode.UnsupportedMediaType)
+        {
+            request.Content = new StringContent("domain=a.example.com", Encoding.UTF8, "text/plain");
+        }
+
+        using var response = await _client.SendAsync(request);
+
+        Assert.Equal(expected, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("error").GetString()));
+    }
+
+    [Theory]
     [InlineData("/api/alerts", "application/json")]
     [InlineData("/alerts", "text/plain")]
     public async Task Unexpected_failure_is_answered_without_internals(string path, string expectedType)

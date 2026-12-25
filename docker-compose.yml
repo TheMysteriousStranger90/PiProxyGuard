@@ -8,11 +8,19 @@
 #   • squid-config       — the generated blocked_domains.acl and tunnel_domains.acl
 # and the proxy access log, so the worker can tail what Squid writes.
 # ---------------------------------------------------------------------------
+# Docker keeps container output without a limit by default, and Squid prints every request.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   squid:
     image: ubuntu/squid:latest
     container_name: piproxyguard-squid
     restart: unless-stopped
+    logging: *logging
     ports:
       - "3128:3128"          # proxy port for your devices
     # Reloads Squid when the Worker or the API changes a list (see the script).
@@ -38,6 +46,7 @@ services:
       dockerfile: Dockerfile.worker
     container_name: piproxyguard-worker
     restart: unless-stopped
+    logging: *logging
     depends_on:
       - squid
     environment:
@@ -60,6 +69,7 @@ services:
       dockerfile: Dockerfile.api
     container_name: piproxyguard-api
     restart: unless-stopped
+    logging: *logging
     depends_on:
       - worker
     ports:

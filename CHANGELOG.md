@@ -40,7 +40,7 @@
 - **`502` when Squid was not updated.** Changes to the blocklist, allowlist and tunnel
   answer `502`, and the dashboard shows a warning, when a rule was saved but Squid did not
   accept it. The Worker retries.
-- API errors always have the form `{ "error": "..." }`, and all times are UTC with a `Z`.
+- Every failed `/api` request is answered with `{ "error": "..." }`, and all times are UTC with a `Z`.
 - Package: program files belong to root, the data directory is private to the service, and
   `bash`, `ca-certificates` and `openssl` are now dependencies.
 - The solution file is now `PiProxyGuard.slnx`.
@@ -68,8 +68,8 @@
 - **`squid.conf`:** two lines that current Squid versions report as errors are removed,
   also from an existing file (a backup is saved next to it).
 - **Docker:** the API health check called `wget`, which the image does not have; Squid now
-  notices changed lists by itself; the tunnel works; image labels name the right
-  repository.
+  notices changed lists by itself; the tunnel works; Squid's logs and the container output
+  no longer grow without limit; image labels name the right repository.
 - **Daily digest** is not sent twice after a restart, is retried when delivery fails, and
   counts all open alerts.
 - **Notifications:** a silent mail server cannot block the Worker, and long Telegram
@@ -77,7 +77,8 @@
 - **GeoIP:** a damaged database file is ignored instead of causing errors.
 - **Backup import** skips duplicate and unusable entries instead of failing with `500`.
 - **Dashboard:** the "Expires" column shows the remaining time, the version is the real
-  one, and background refreshes run only while a page is open.
+  one, and background refreshes run only while a page is open. Tables are no longer cut
+  off in narrow windows, where the **Remove** button was out of reach.
 
 ### Security
 - The Telegram token and keys inside feed addresses are no longer logged, short secrets

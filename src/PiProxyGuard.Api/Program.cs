@@ -74,6 +74,8 @@ if (!app.Environment.IsDevelopment())
     app.UseUniformExceptionHandler();
 }
 
+app.UseUniformStatusCodes();
+
 // Optional HTTPS: HSTS + HTTP->HTTPS redirect (requires an HTTPS endpoint/cert).
 if (apiOptions.UseHttpsRedirection)
 {

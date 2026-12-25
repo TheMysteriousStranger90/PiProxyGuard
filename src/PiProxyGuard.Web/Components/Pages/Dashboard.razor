@@ -49,19 +49,21 @@ else
             }
             else
             {
-                <table class="data-table">
-                    <thead><tr><th>Host</th><th class="num">Requests</th><th class="num">Data</th></tr></thead>
-                    <tbody>
-                        @foreach (var host in _topHosts)
-                        {
-                            <tr>
-                                <td class="ellipsis">@host.Host</td>
-                                <td class="num">@Format.Number(host.Requests)</td>
-                                <td class="num">@Format.Bytes(host.Bytes)</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
+                <div class="table-scroll">
+                    <table class="data-table">
+                        <thead><tr><th>Host</th><th class="num">Requests</th><th class="num">Data</th></tr></thead>
+                        <tbody>
+                            @foreach (var host in _topHosts)
+                            {
+                                <tr>
+                                    <td class="ellipsis">@host.Host</td>
+                                    <td class="num">@Format.Number(host.Requests)</td>
+                                    <td class="num">@Format.Bytes(host.Bytes)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
             }
         </section>
 
@@ -73,19 +75,21 @@ else
             }
             else
             {
-                <table class="data-table">
-                    <thead><tr><th>Client IP</th><th class="num">Requests</th><th class="num">Denied</th></tr></thead>
-                    <tbody>
-                        @foreach (var client in _topClients)
-                        {
-                            <tr>
-                                <td>@client.ClientIp</td>
-                                <td class="num">@Format.Number(client.Requests)</td>
-                                <td class="num">@(client.DeniedRequests > 0 ? Format.Number(client.DeniedRequests) : "—")</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
+                <div class="table-scroll">
+                    <table class="data-table">
+                        <thead><tr><th>Client IP</th><th class="num">Requests</th><th class="num">Denied</th></tr></thead>
+                        <tbody>
+                            @foreach (var client in _topClients)
+                            {
+                                <tr>
+                                    <td>@client.ClientIp</td>
+                                    <td class="num">@Format.Number(client.Requests)</td>
+                                    <td class="num">@(client.DeniedRequests > 0 ? Format.Number(client.DeniedRequests) : "—")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
             }
         </section>
     </div>

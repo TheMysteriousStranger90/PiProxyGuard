@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace PiProxyGuard.Api.Middleware;
 
@@ -10,13 +11,30 @@ public static class ErrorResponses
     /// <summary>Answers invalid parameters and bodies in the same shape as the controllers do.</summary>
     public static IMvcBuilder AddUniformValidationErrors(this IMvcBuilder builder) =>
         builder.ConfigureApiBehaviorOptions(options =>
+        {
+            // Leaves the body of a bare NotFound() empty for UseUniformStatusCodes to fill in.
+            options.SuppressMapClientErrors = true;
             options.InvalidModelStateResponseFactory = context =>
             {
                 var messages = context.ModelState
                     .SelectMany(entry => entry.Value!.Errors.Select(e =>
                         string.IsNullOrEmpty(entry.Key) ? e.ErrorMessage : $"{entry.Key}: {e.ErrorMessage}"));
                 return new BadRequestObjectResult(new { error = string.Join(' ', messages) });
-            });
+            };
+        });
+
+    /// <summary>
+    /// Adds the error text to API responses that have only a status code: an unknown id or
+    /// address, a wrong method or content type, too many requests.
+    /// </summary>
+    public static IApplicationBuilder UseUniformStatusCodes(this IApplicationBuilder app) =>
+        app.UseStatusCodePages(context =>
+        {
+            var response = context.HttpContext.Response;
+            return context.HttpContext.Request.Path.StartsWithSegments("/api")
+                ? response.WriteAsJsonAsync(new { error = ReasonPhrases.GetReasonPhrase(response.StatusCode) })
+                : Task.CompletedTask;
+        });
 
     /// <summary>
     /// Turns unhandled exceptions into a 500 without internals: JSON for the API, plain

@@ -56,6 +56,10 @@ The package cannot reconfigure your router, so point your LAN's default gateway 
 
 Without this, client traffic never reaches the Pi and there is nothing to intercept.
 
+**Use the same DNS server on the devices and on the Pi**, for example by handing out the Pi's own DNS
+server through DHCP. Squid looks up every intercepted HTTPS name itself and refuses the connection when
+the device connects to an address that is not in its own answer.
+
 ## 3. Verify (from a client, with NO proxy configured)
 ```bash
 curl -I http://www.facebook.com      # -> HTTP/1.1 403 Forbidden   (HTTP intercept)
@@ -82,6 +86,9 @@ reverts transparent mode automatically; purge (`apt purge`) also deletes `/etc/p
   `terminate`d, otherwise `splice`d through **without decryption**. Same ACL file, no MITM.
 
 ## Honest limitations
+- **An allowed HTTPS site does not open, or only sometimes:** look for `Host header forgery detected` in
+  `/var/log/squid/cache.log`. The device and the Pi got different addresses for the site, which is common
+  for large sites when they use different DNS servers; see step 2. Squid has no switch for this check.
 - A blocked **HTTPS** site gets a **connection reset**, not a friendly 403 page. To show a block
   page over HTTPS you'd have to MITM (`ssl_bump bump`) and install the Pi's CA on every device —
   not needed just to block, so we don't.

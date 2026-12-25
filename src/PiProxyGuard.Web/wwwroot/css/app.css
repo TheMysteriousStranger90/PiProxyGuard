@@ -114,6 +114,7 @@ h2 { font-size: 1rem; margin: 0; font-weight: 600; }
 .pad { padding: 14px 18px; }
 
 /* ---- tables ---- */
+.table-scroll { overflow-x: auto; }
 .data-table { width: 100%; border-collapse: collapse; }
 .data-table th { text-align: left; font-size: .76rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 10px 18px; border-bottom: 1px solid var(--border); }
 .data-table td { padding: 10px 18px; border-bottom: 1px solid var(--border); }
@@ -122,6 +123,10 @@ h2 { font-size: 1rem; margin: 0; font-weight: 600; }
 .data-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .data-table tr.inactive { opacity: .5; }
 .ellipsis { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1150px) {
+    .data-table th, .data-table td { padding-left: 11px; padding-right: 11px; }
+    .ellipsis { max-width: 200px; }
+}
 
 /* ---- badges ---- */
 .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: .74rem; font-weight: 600; border: 1px solid transparent; }
@@ -137,7 +142,7 @@ h2 { font-size: 1rem; margin: 0; font-weight: 600; }
 .alert-list, .check-list { list-style: none; margin: 0; padding: 6px 0; }
 .alert-list li { display: flex; gap: 12px; align-items: flex-start; padding: 10px 18px; border-bottom: 1px solid var(--border); }
 .alert-list li:last-child { border-bottom: none; }
-.alert-type { font-size: .72rem; font-weight: 700; color: #ff8a8a; min-width: 96px; }
+.alert-type { font-size: .72rem; font-weight: 700; color: #ff8a8a; flex: 0 0 140px; padding-top: 2px; }
 .alert-meta { font-size: .88rem; }
 
 .check-list li { display: flex; align-items: center; gap: 12px; padding: 11px 18px; border-bottom: 1px solid var(--border); }

@@ -79,15 +79,18 @@ public sealed class ApiAccessTests : IClassFixture<ApiFactory>
         using var client = factory.CreateClient();
 
         var statuses = new List<HttpStatusCode>();
+        var lastBody = string.Empty;
         for (var i = 0; i < 3; i++)
         {
             using var response = await client.GetAsync("/api/alerts");
             statuses.Add(response.StatusCode);
+            lastBody = await response.Content.ReadAsStringAsync();
         }
 
         using var health = await client.GetAsync("/health");
 
         Assert.Equal([HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.TooManyRequests], statuses);
+        Assert.Contains("\"error\"", lastBody, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);
     }
 

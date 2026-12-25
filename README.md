@@ -221,7 +221,8 @@ docker compose up -d --build
 
 Squid runs in its own container and watches the lists in the shared volume, so blocking or
 tunneling a domain takes effect within a few seconds. `docker logs piproxyguard-squid` shows
-each reload, and the reason if Squid rejects a changed configuration.
+each reload, and the reason if Squid rejects a changed configuration. The same container rotates
+Squid's logs at 20 MB and keeps two older files (`LOG_MAX_MB` in its environment changes the limit).
 
 Images build for both `linux/amd64` and `linux/arm64` (Raspberry Pi). To build
 a single image directly:
@@ -352,7 +353,8 @@ the Pi — set your router's DHCP gateway to the Pi's IP. Disable any time with
 See **[`deploy/transparent/README.md`](deploy/transparent/README.md)** for the full guide.
 
 > **Note:** with no decryption, a blocked **HTTPS** site gets a *connection reset* rather than
-> a friendly 403 page. DoH/DoT and ECH can hide the SNI and bypass SNI-based blocking.
+> a friendly 403 page. Let devices and the Pi use the **same DNS server**, or Squid may refuse
+> allowed HTTPS sites. DoH/DoT and ECH can hide the SNI and bypass SNI-based blocking.
 
 ---
 
