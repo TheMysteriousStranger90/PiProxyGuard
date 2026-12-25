@@ -87,7 +87,7 @@ PiProxyGuard does everything around it:
 | `PiProxyGuard.Web` | Blazor Server dashboard |
 | `PiProxyGuard.Tests` | xUnit tests for parser, tailer, feeds, detector and the stats repository |
 
-Worker and API are separate systemd services sharing one SQLite file (`Cache=Shared`;
+Worker and API are separate systemd services sharing one SQLite file (WAL mode;
 both apply migrations on startup, so start order does not matter).
 
 ---
@@ -215,8 +215,12 @@ volumes (database + Squid config/logs):
 
 ```bash
 docker compose up -d --build
-# API + Swagger + /metrics on :5080, proxy on :3128
+# dashboard + API + Swagger + /metrics on :5080, proxy on :3128
 ```
+
+Squid runs in its own container and watches the lists in the shared volume, so blocking or
+tunneling a domain takes effect within a few seconds. `docker logs piproxyguard-squid` shows
+each reload, and the reason if Squid rejects a changed configuration.
 
 Images build for both `linux/amd64` and `linux/arm64` (Raspberry Pi). To build
 a single image directly:

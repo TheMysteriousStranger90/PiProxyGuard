@@ -8,9 +8,11 @@
 #
 # Usage:
 #   ./scripts/build-multiarch.sh                 # build (no push), arm64+amd64
-#   REGISTRY=ghcr.io/you TAG=1.2.0 \
+#   REGISTRY=ghcr.io/you \
 #     ./scripts/build-multiarch.sh --push        # build + push manifest
 #   PLATFORMS=linux/arm64 ./scripts/build-multiarch.sh --load  # arm64 only, load
+#
+# TAG defaults to the version in Directory.Build.props.
 #
 # Notes:
 #   * A true multi-arch manifest can only be --push'ed to a registry, not
@@ -21,7 +23,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 REGISTRY="${REGISTRY:-piproxyguard}"
-TAG="${TAG:-1.2.0}"
+TAG="${TAG:-$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)}"
 PLATFORMS="${PLATFORMS:-linux/amd64,linux/arm64}"
 ACTION="${1:-}"
 
