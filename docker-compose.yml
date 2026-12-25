@@ -5,19 +5,30 @@
 #
 # The three services share two named volumes:
 #   • piproxyguard-data  — the SQLite database (written by worker, read by api)
-#   • squid-config       — squid.conf + the generated blocked_domains.acl
+#   • squid-config       — the generated blocked_domains.acl and tunnel_domains.acl
 # and the proxy access log, so the worker can tail what Squid writes.
 # ---------------------------------------------------------------------------
+# Docker keeps container output without a limit by default, and Squid prints every request.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   squid:
     image: ubuntu/squid:latest
     container_name: piproxyguard-squid
     restart: unless-stopped
+    logging: *logging
     ports:
       - "3128:3128"          # proxy port for your devices
+    # Reloads Squid when the Worker or the API changes a list (see the script).
+    entrypoint: ["bash", "/usr/local/bin/piproxyguard-entrypoint.sh"]
     volumes:
       - squid-config:/etc/squid
       - ./deploy/squid.conf.sample:/etc/squid/squid.conf:ro
+      - ./deploy/docker/squid-entrypoint.sh:/usr/local/bin/piproxyguard-entrypoint.sh:ro
       - squid-logs:/var/log/squid
     healthcheck:
       test: ["CMD", "sh", "-c", "squid -k check || exit 1"]
@@ -27,23 +38,24 @@ services:
 
   worker:
     # Pull the published multi-arch image, or build locally (either works on
-    # amd64 and arm64/Raspberry Pi). Override the registry with PIPROXYGUARD_IMAGE.
-    image: ${PIPROXYGUARD_WORKER_IMAGE:-piproxyguard-worker:1.2.0}
+    # amd64 and arm64/Raspberry Pi). Use a published image by setting
+    # PIPROXYGUARD_WORKER_IMAGE and PIPROXYGUARD_API_IMAGE.
+    image: ${PIPROXYGUARD_WORKER_IMAGE:-piproxyguard-worker:latest}
     build:
       context: .
       dockerfile: Dockerfile.worker
     container_name: piproxyguard-worker
     restart: unless-stopped
+    logging: *logging
     depends_on:
       - squid
     environment:
-      ConnectionStrings__Default: "Data Source=/data/piproxyguard.db;Cache=Shared"
+      ConnectionStrings__Default: "Data Source=/data/piproxyguard.db"
       AccessLog__Path: "/var/log/squid/access.log"
       Blocklist__AclFilePath: "/etc/squid/blocked_domains.acl"
-      # Reload Squid in the sibling container via a shared signal file is not
-      # portable; instead keep the command empty and let Squid pick up ACL
-      # changes on its own reconfigure schedule, or wire an external reloader.
+      # Empty on purpose: the squid container notices changed lists by itself.
       Blocklist__ReloadCommand: ""
+      Tunnel__ReloadCommand: ""
       Detection__AutoBlockSuspiciousHosts: "false"
     volumes:
       - piproxyguard-data:/data
@@ -51,20 +63,24 @@ services:
       - squid-logs:/var/log/squid
 
   api:
-    image: ${PIPROXYGUARD_API_IMAGE:-piproxyguard-api:1.2.0}
+    image: ${PIPROXYGUARD_API_IMAGE:-piproxyguard-api:latest}
     build:
       context: .
       dockerfile: Dockerfile.api
     container_name: piproxyguard-api
     restart: unless-stopped
+    logging: *logging
     depends_on:
       - worker
     ports:
       - "5080:5080"          # REST API + Swagger + /metrics
     environment:
-      ConnectionStrings__Default: "Data Source=/data/piproxyguard.db;Cache=Shared"
+      ConnectionStrings__Default: "Data Source=/data/piproxyguard.db"
       Blocklist__AclFilePath: "/etc/squid/blocked_domains.acl"
       Blocklist__ReloadCommand: ""
+      Tunnel__ReloadCommand: ""
+      # Keep the keys that sign the dashboard's forms when the container is replaced.
+      Api__DataProtectionKeysPath: "/data/keys"
       # Set an API key to require X-Api-Key on every request (recommended off-LAN).
       Api__ApiKey: ""
     volumes:

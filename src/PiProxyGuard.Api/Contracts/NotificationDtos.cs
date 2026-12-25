@@ -1,4 +1,6 @@
-﻿namespace PiProxyGuard.Api.Contracts;
+﻿using System.ComponentModel.DataAnnotations;
+
+namespace PiProxyGuard.Api.Contracts;
 
 // ---------------------------------------------------------------------------
 // Notifications
@@ -36,7 +38,7 @@ public record UpdateNotificationSettingsRequest(
     string? TelegramChatId,
     bool EmailEnabled,
     string? EmailHost,
-    int EmailPort,
+    [Range(0, 65_535)] int EmailPort,
     bool EmailUseSsl,
     string? EmailUsername,
     string? EmailPassword,

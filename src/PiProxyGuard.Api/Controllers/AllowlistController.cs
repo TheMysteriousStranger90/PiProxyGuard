@@ -4,6 +4,7 @@ using PiProxyGuard.Domain.Abstractions;
 using PiProxyGuard.Domain.Common;
 using PiProxyGuard.Domain.Entities;
 using PiProxyGuard.Infrastructure.Blocklists;
+using PiProxyGuard.Infrastructure.Squid;
 
 namespace PiProxyGuard.Api.Controllers;
 
@@ -65,7 +66,11 @@ public class AllowlistController : ControllerBase
 
         _unitOfWork.AllowedDomains.Add(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        await _updater.UpdateAsync(cancellationToken);
+        var update = await _updater.RebuildAclAsync(cancellationToken);
+        if (update.Acl == AclWriteResult.NotApplied)
+        {
+            return this.SquidRejectedChange();
+        }
 
         var dto = new AllowedDomainDto(entity.Id, entity.Domain, entity.Reason, entity.CreatedAtUtc);
         return CreatedAtAction(nameof(GetAllowedDomains), new { search = entity.Domain }, dto);
@@ -83,7 +88,14 @@ public class AllowlistController : ControllerBase
 
         _unitOfWork.AllowedDomains.Remove(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        await _updater.UpdateAsync(cancellationToken);
+
+        // A full update, not just a rebuild: while a domain is allowlisted its feed entry may
+        // be missing from the database, and only the feeds can bring the block back.
+        var update = await _updater.UpdateAsync(cancellationToken);
+        if (update.Acl == AclWriteResult.NotApplied)
+        {
+            return this.SquidRejectedChange();
+        }
         return NoContent();
     }
 }

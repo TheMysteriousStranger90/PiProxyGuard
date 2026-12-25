@@ -1,8 +1,8 @@
-using System.Reflection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PiProxyGuard.Domain.Abstractions;
@@ -34,16 +34,7 @@ public static class DependencyInjection
     public static IServiceCollection AddPiProxyGuardInfrastructure(
         this IServiceCollection services, IConfiguration configuration)
     {
-        services.Configure<AccessLogOptions>(configuration.GetSection(AccessLogOptions.SectionName));
-        services.Configure<BlocklistOptions>(configuration.GetSection(BlocklistOptions.SectionName));
-        services.Configure<TunnelOptions>(configuration.GetSection(TunnelOptions.SectionName));
-        services.Configure<DetectionOptions>(configuration.GetSection(DetectionOptions.SectionName));
-        services.Configure<ApiOptions>(configuration.GetSection(ApiOptions.SectionName));
-        services.Configure<NotificationOptions>(configuration.GetSection(NotificationOptions.SectionName));
-        services.Configure<GeoIpOptions>(configuration.GetSection(GeoIpOptions.SectionName));
-        services.Configure<ThreatIntelOptions>(configuration.GetSection(ThreatIntelOptions.SectionName));
-        services.Configure<ReportOptions>(configuration.GetSection(ReportOptions.SectionName));
-        services.Configure<ThreatIntelScanOptions>(configuration.GetSection(ThreatIntelScanOptions.SectionName));
+        services.AddPiProxyGuardOptions(configuration);
 
         var connectionString = NormalizeSqliteConnectionString(
             configuration.GetConnectionString("Default") ?? "Data Source=piproxyguard.db");
@@ -61,6 +52,7 @@ public static class DependencyInjection
         services.AddScoped<ITunneledDomainRepository, TunneledDomainRepository>();
         services.AddScoped<IAlertRepository, AlertRepository>();
         services.AddScoped<ILogIngestionStateRepository, LogIngestionStateRepository>();
+        services.AddScoped<IJobStateRepository, JobStateRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         // Outgoing HTTP clients are wrapped with the standard resilience
@@ -68,24 +60,33 @@ public static class DependencyInjection
         // total timeouts, and a circuit breaker) so a flaky feed mirror or
         // notification endpoint can never hang or crash the Worker. Every
         // client advertises a dynamic "PiProxyGuard/<version>" User-Agent.
+        // The built-in request logging of the blocklists client is off because it prints
+        // the URL path, which may hold a personal feed key; BlocklistUpdater logs instead.
         services.AddHttpClient("blocklists", client =>
         {
             // Blocklist feeds can be large; give the overall request plenty of
             // time and leave the per-attempt/total budgets to the resilience handler.
             client.Timeout = TimeSpan.FromSeconds(150);
             client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
-        }).AddStandardResilienceHandler(options =>
+        }).RemoveAllLoggers().AddStandardResilienceHandler(options =>
         {
             options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(60);
             options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(120);
             // CircuitBreaker.SamplingDuration must be >= 2 x AttemptTimeout.
             options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(120);
         });
+
+        // Same here: the Telegram URL contains the bot token. A failed POST is not
+        // repeated, because the message may have been delivered before the error.
         services.AddHttpClient("notifications", client =>
         {
             client.Timeout = TimeSpan.FromSeconds(40);
             client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
-        }).AddStandardResilienceHandler(options => { options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(30); });
+        }).RemoveAllLoggers().AddStandardResilienceHandler(options =>
+        {
+            options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(30);
+            options.Retry.DisableForUnsafeHttpMethods();
+        });
         services.AddHttpClient("threatintel", client =>
         {
             client.Timeout = TimeSpan.FromSeconds(40);
@@ -93,6 +94,8 @@ public static class DependencyInjection
         }).AddStandardResilienceHandler(options => { options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(30); });
 
         services.AddSingleton<IProxyLogParser, SquidAccessLogParser>();
+        services.AddScoped<LogIngestor>();
+        services.AddSingleton<ISquidReloader, SquidReloader>();
         services.AddScoped<SquidAclWriter>();
         services.AddScoped<BlocklistUpdater>();
 
@@ -134,8 +137,8 @@ public static class DependencyInjection
         services.AddSingleton<IGeoIpResolver, MaxMindGeoIpResolver>();
 
         // Threat intel: every provider self-disables until its key is set; the
-        // composite fans a lookup out across all enabled providers (URLhaus is
-        // free and on by default) and the public IThreatIntelClient resolves to it.
+        // composite asks all enabled providers and the public IThreatIntelClient
+        // resolves to it.
         services.AddSingleton<UrlhausThreatIntelClient>();
         services.AddSingleton<VirusTotalThreatIntelClient>();
         services.AddSingleton<AbuseIpDbThreatIntelClient>();
@@ -147,32 +150,18 @@ public static class DependencyInjection
                 sp.GetRequiredService<AbuseIpDbThreatIntelClient>(),
             }));
 
+        services.AddScoped<ThreatIntelScanner>();
+
         services.AddSingleton<IDomainCategorizer, RuleBasedDomainCategorizer>();
         services.AddScoped<DigestReportBuilder>();
+        services.AddScoped<DailyDigestJob>();
         services.AddScoped<SystemDiagnostics>();
 
         return services;
     }
 
-    /// <summary>
-    /// Cached "PiProxyGuard/&lt;version&gt;" User-Agent built from the assembly
-    /// informational version (git-hash metadata stripped).
-    /// </summary>
-    private static readonly string UserAgent = $"PiProxyGuard/{ResolveVersion()}";
-
-    private static string ResolveVersion()
-    {
-        var assembly = typeof(DependencyInjection).Assembly;
-        var informational = assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        if (!string.IsNullOrWhiteSpace(informational))
-        {
-            var plus = informational.IndexOf('+', StringComparison.Ordinal);
-            return plus >= 0 ? informational[..plus] : informational;
-        }
-
-        return assembly.GetName().Version?.ToString(3) ?? "1.0";
-    }
+    /// <summary>"PiProxyGuard/&lt;version&gt;", sent with every outgoing request.</summary>
+    private static readonly string UserAgent = $"PiProxyGuard/{AppVersion.Current}";
 
     /// <summary>
     /// Drops shared-cache mode from a keyword-style SQLite connection string.

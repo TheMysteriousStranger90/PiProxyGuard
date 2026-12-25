@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using PiProxyGuard.Api.Contracts;
+using PiProxyGuard.Domain.Common;
 using PiProxyGuard.Infrastructure.Reports;
 
 namespace PiProxyGuard.Api.Controllers;
@@ -23,7 +24,7 @@ public class ReportsController : ControllerBase
         [FromQuery] DateTime? toUtc = null,
         CancellationToken cancellationToken = default)
     {
-        var to = toUtc ?? DateTime.UtcNow;
+        var to = UtcTime.Ensure(toUtc ?? DateTime.UtcNow);
         var (from, title) = period.ToLowerInvariant() switch
         {
             "week" => (to.AddDays(-7), "PiProxyGuard weekly digest"),
@@ -31,9 +32,9 @@ public class ReportsController : ControllerBase
             _ => (to.AddHours(-24), "PiProxyGuard daily digest")
         };
 
-        if (fromUtc is { } explicitFrom && explicitFrom < to)
+        if (fromUtc is { } explicitFrom && UtcTime.Ensure(explicitFrom) < to)
         {
-            from = explicitFrom;
+            from = UtcTime.Ensure(explicitFrom);
         }
 
         var report = await _builder.BuildAsync(from, to, title, cancellationToken);

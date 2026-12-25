@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PiProxyGuard.Api/PiProxyGuard.Api.csproj" />
+    <Project Path="src/PiProxyGuard.Domain/PiProxyGuard.Domain.csproj" />
+    <Project Path="src/PiProxyGuard.Infrastructure/PiProxyGuard.Infrastructure.csproj" />
+    <Project Path="src/PiProxyGuard.Web/PiProxyGuard.Web.csproj" />
+    <Project Path="src/PiProxyGuard.Worker/PiProxyGuard.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PiProxyGuard.Tests/PiProxyGuard.Tests.csproj" />
+  </Folder>
+</Solution>

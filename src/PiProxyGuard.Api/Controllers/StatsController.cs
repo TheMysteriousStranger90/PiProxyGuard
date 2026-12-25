@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using PiProxyGuard.Api.Contracts;
 using PiProxyGuard.Domain.Abstractions;
+using PiProxyGuard.Domain.Common;
 using PiProxyGuard.Domain.Statistics;
 
 namespace PiProxyGuard.Api.Controllers;
@@ -207,8 +208,8 @@ public class StatsController : ControllerBase
 
     private static (DateTime From, DateTime To) NormalizeRange(DateTime? fromUtc, DateTime? toUtc)
     {
-        var to = toUtc ?? DateTime.UtcNow;
-        var from = fromUtc ?? to.AddHours(-24);
+        var to = UtcTime.Ensure(toUtc ?? DateTime.UtcNow);
+        var from = UtcTime.Ensure(fromUtc ?? to.AddHours(-24));
         return from < to ? (from, to) : (to, from);
     }
 }

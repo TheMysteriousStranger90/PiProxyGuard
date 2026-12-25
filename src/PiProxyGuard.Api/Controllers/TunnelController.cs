@@ -3,6 +3,7 @@ using PiProxyGuard.Api.Contracts;
 using PiProxyGuard.Domain.Abstractions;
 using PiProxyGuard.Domain.Common;
 using PiProxyGuard.Domain.Entities;
+using PiProxyGuard.Infrastructure.Squid;
 using PiProxyGuard.Infrastructure.Tunneling;
 
 namespace PiProxyGuard.Api.Controllers;
@@ -65,7 +66,10 @@ public class TunnelController : ControllerBase
 
         _unitOfWork.TunneledDomains.Add(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        await _updater.UpdateAsync(cancellationToken);
+        if (await _updater.UpdateAsync(cancellationToken) == AclWriteResult.NotApplied)
+        {
+            return this.SquidRejectedChange();
+        }
 
         var dto = new TunneledDomainDto(entity.Id, entity.Domain, entity.Reason, entity.CreatedAtUtc);
         return CreatedAtAction(nameof(GetTunneledDomains), new { search = entity.Domain }, dto);
@@ -83,7 +87,10 @@ public class TunnelController : ControllerBase
 
         _unitOfWork.TunneledDomains.Remove(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        await _updater.UpdateAsync(cancellationToken);
+        if (await _updater.UpdateAsync(cancellationToken) == AclWriteResult.NotApplied)
+        {
+            return this.SquidRejectedChange();
+        }
         return NoContent();
     }
 }

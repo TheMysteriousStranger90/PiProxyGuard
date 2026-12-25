@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using PiProxyGuard.Domain.Enums;
 using PiProxyGuard.Infrastructure.Options;
 using PiProxyGuard.Infrastructure.Persistence;
 
@@ -123,17 +122,5 @@ public class SystemDiagnostics
         {
             return new DiagnosticCheck("acl-file", DiagnosticStatus.Error, ex.Message);
         }
-    }
-
-    /// <summary>Counts open alerts grouped by type — used by the digest report.</summary>
-    public async Task<IReadOnlyDictionary<AlertType, int>> GetOpenAlertCountsAsync(CancellationToken cancellationToken = default)
-    {
-        var grouped = await _dbContext.Alerts
-            .Where(a => !a.IsAcknowledged)
-            .GroupBy(a => a.Type)
-            .Select(g => new { g.Key, Count = g.Count() })
-            .ToListAsync(cancellationToken);
-
-        return grouped.ToDictionary(x => x.Key, x => x.Count);
     }
 }

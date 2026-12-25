@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using PiProxyGuard.Api.Contracts;
 using PiProxyGuard.Domain.Abstractions;
+using PiProxyGuard.Domain.Common;
 
 namespace PiProxyGuard.Api.Controllers;
 
@@ -35,6 +36,9 @@ public class SecuritySettingsController : ControllerBase
 
         var current = await _store.GetAsync(cancellationToken);
 
+        var urlhausKey = string.IsNullOrWhiteSpace(request.UrlhausAuthKey)
+            ? current.UrlhausAuthKey
+            : request.UrlhausAuthKey.Trim();
         var virusTotalKey = string.IsNullOrWhiteSpace(request.VirusTotalApiKey)
             ? current.VirusTotalApiKey
             : request.VirusTotalApiKey.Trim();
@@ -47,6 +51,7 @@ public class SecuritySettingsController : ControllerBase
             GeoIpCountryDatabasePath = Blank(request.GeoIpCountryDatabasePath),
             GeoIpAsnDatabasePath = Blank(request.GeoIpAsnDatabasePath),
             UrlhausEnabled = request.UrlhausEnabled,
+            UrlhausAuthKey = urlhausKey,
             VirusTotalApiKey = virusTotalKey,
             AbuseIpDbApiKey = abuseKey,
             AbuseIpDbScoreThreshold = Math.Clamp(request.AbuseIpDbScoreThreshold, 1, 100),
@@ -72,10 +77,12 @@ public class SecuritySettingsController : ControllerBase
         s.GeoIpCountryDatabasePath,
         s.GeoIpAsnDatabasePath,
         s.UrlhausEnabled,
+        s.UrlhausConfigured,
+        SecretMask.Preview(s.UrlhausAuthKey),
         s.VirusTotalConfigured,
-        Mask(s.VirusTotalApiKey),
+        SecretMask.Preview(s.VirusTotalApiKey),
         s.AbuseIpDbConfigured,
-        Mask(s.AbuseIpDbApiKey),
+        SecretMask.Preview(s.AbuseIpDbApiKey),
         s.AbuseIpDbScoreThreshold,
         s.DailyDigestEnabled,
         s.DailyReportHour,
@@ -90,16 +97,4 @@ public class SecuritySettingsController : ControllerBase
 
     private static string? Blank(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    private static string? Mask(string? secret)
-    {
-        if (string.IsNullOrWhiteSpace(secret))
-        {
-            return null;
-        }
-
-        var trimmed = secret.Trim();
-        var tail = trimmed.Length <= 4 ? trimmed : trimmed[^4..];
-        return $"\u2022\u2022\u2022{tail}";
-    }
 }

@@ -36,12 +36,16 @@ cp -a "$PUBLISH_DIR/worker/." "$STAGE/opt/piproxyguard/worker/"
 chmod +x "$STAGE/opt/piproxyguard/api/PiProxyGuard.Api" \
          "$STAGE/opt/piproxyguard/worker/PiProxyGuard.Worker"
 
-# ---- payload: systemd units + squid sample ----
-install -d "$STAGE/lib/systemd/system"
-cp "$SCRIPT_DIR/piproxyguard-api.service"    "$STAGE/lib/systemd/system/"
-cp "$SCRIPT_DIR/piproxyguard-worker.service" "$STAGE/lib/systemd/system/"
-install -d "$STAGE/usr/share/piproxyguard"
-cp "$SCRIPT_DIR/squid.conf.sample" "$STAGE/usr/share/piproxyguard/squid.conf.sample"
+# ---- payload: systemd units ----
+install -d "$STAGE/usr/lib/systemd/system"
+install -m 0644 "$SCRIPT_DIR/piproxyguard-api.service" "$SCRIPT_DIR/piproxyguard-worker.service" \
+        "$STAGE/usr/lib/systemd/system/"
+
+# ---- payload: provisioning (used by postinst) ----
+install -d "$STAGE/usr/share/piproxyguard/defaults-2.0.0"
+install -m 0644 "$SCRIPT_DIR/squid.conf.sample" "$STAGE/usr/share/piproxyguard/"
+install -m 0755 "$SCRIPT_DIR/configure.sh" "$SCRIPT_DIR/migrate-settings.sh" "$STAGE/usr/share/piproxyguard/"
+install -m 0644 "$SCRIPT_DIR/defaults-2.0.0/"*.json "$STAGE/usr/share/piproxyguard/defaults-2.0.0/"
 
 # ---- payload: transparent (whole-LAN) engine + user command ----
 install -d "$STAGE/usr/lib/piproxyguard"
@@ -73,9 +77,9 @@ chmod 0755 "$STAGE/usr/bin/piproxyguard-upstream"
 install -d "$STAGE/DEBIAN"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__ARCH__/$ARCH/" \
     "$DEB_DIR/control.template" > "$STAGE/DEBIAN/control"
-SIZE="$(du -sk "$STAGE/opt" "$STAGE/lib" "$STAGE/usr" | awk '{s+=$1} END{print s}')"
+SIZE="$(du -sk "$STAGE/opt" "$STAGE/usr" | awk '{s+=$1} END{print s}')"
 echo "Installed-Size: $SIZE" >> "$STAGE/DEBIAN/control"
-for s in postinst prerm postrm; do
+for s in preinst postinst prerm postrm; do
     cp "$DEB_DIR/$s" "$STAGE/DEBIAN/$s"
     chmod 0755 "$STAGE/DEBIAN/$s"
 done

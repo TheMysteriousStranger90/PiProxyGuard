@@ -15,8 +15,12 @@ public class AppDbContext : DbContext
     public DbSet<TunneledDomain> TunneledDomains => Set<TunneledDomain>();
     public DbSet<SuspiciousActivityAlert> Alerts => Set<SuspiciousActivityAlert>();
     public DbSet<LogIngestionState> IngestionStates => Set<LogIngestionState>();
+    public DbSet<JobState> JobStates => Set<JobState>();
     public DbSet<NotificationSetting> NotificationSettings => Set<NotificationSetting>();
     public DbSet<SecuritySetting> SecuritySettings => Set<SecuritySetting>();
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
+        configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -68,6 +72,12 @@ public class AppDbContext : DbContext
             builder.Property(e => e.FilePath).HasMaxLength(1024);
         });
 
+        modelBuilder.Entity<JobState>(builder =>
+        {
+            builder.Property(e => e.Name).HasMaxLength(100);
+            builder.HasIndex(e => e.Name).IsUnique();
+        });
+
         modelBuilder.Entity<NotificationSetting>(builder =>
         {
             builder.Property(e => e.TelegramBotToken).HasMaxLength(200);
@@ -83,6 +93,7 @@ public class AppDbContext : DbContext
         {
             builder.Property(e => e.GeoIpCountryDatabasePath).HasMaxLength(1024);
             builder.Property(e => e.GeoIpAsnDatabasePath).HasMaxLength(1024);
+            builder.Property(e => e.UrlhausAuthKey).HasMaxLength(200);
             builder.Property(e => e.VirusTotalApiKey).HasMaxLength(200);
             builder.Property(e => e.AbuseIpDbApiKey).HasMaxLength(200);
             builder.Property(e => e.DigestTitle).HasMaxLength(200);

@@ -26,10 +26,9 @@ public class BlockedDomain
     public bool IsActive { get; set; } = true;
 
     /// <summary>
-    /// Optional expiry. Used by automatic blocks (<see cref="BlockSource.Auto"/>):
-    /// when set and in the past, the auto-block sweep deactivates/removes the
-    /// entry so a temporarily misbehaving device is not blocked forever.
-    /// Null means the block never expires (manual and feed entries).
+    /// Optional expiry of a manual or automatic block. Once it is in the past the
+    /// entry is removed and the domain leaves the Squid ACL. Null means the block
+    /// never expires; feed entries never have an expiry.
     /// </summary>
     public DateTime? ExpiresAtUtc { get; set; }
 }

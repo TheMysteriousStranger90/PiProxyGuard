@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Prometheus;
 using PiProxyGuard.Api.Middleware;
@@ -9,10 +10,11 @@ using PiProxyGuard.Infrastructure.Persistence;
 using PiProxyGuard.Infrastructure.Options;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Configuration.AddPiProxyGuardLocalSettings();
 
 builder.Services.AddPiProxyGuardInfrastructure(builder.Configuration);
 
-builder.Services.AddControllers();
+builder.Services.AddControllers().AddUniformValidationErrors();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddSystemd();
@@ -23,6 +25,13 @@ builder.Services.AddPiProxyGuardWeb();
 // 1.4.0: optional hardening for the REST API, both off by default.
 var apiOptions = builder.Configuration.GetSection(ApiOptions.SectionName).Get<ApiOptions>()
     ?? new ApiOptions();
+
+if (!string.IsNullOrWhiteSpace(apiOptions.DataProtectionKeysPath))
+{
+    builder.Services.AddDataProtection()
+        .SetApplicationName("PiProxyGuard")
+        .PersistKeysToFileSystem(new DirectoryInfo(apiOptions.DataProtectionKeysPath));
+}
 
 // Fixed-window rate limiter on /api/* (per client IP). Other paths (dashboard,
 // SignalR, /health, /metrics, /swagger) are never limited.
@@ -58,6 +67,14 @@ using (var scope = app.Services.CreateScope())
     var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     dbContext.Database.Migrate();
 }
+
+// Development keeps the detailed developer exception page.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseUniformExceptionHandler();
+}
+
+app.UseUniformStatusCodes();
 
 // Optional HTTPS: HSTS + HTTP->HTTPS redirect (requires an HTTPS endpoint/cert).
 if (apiOptions.UseHttpsRedirection)

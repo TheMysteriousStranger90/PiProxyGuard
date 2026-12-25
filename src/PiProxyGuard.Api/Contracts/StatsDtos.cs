@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace PiProxyGuard.Api.Contracts;
 
 // ---------------------------------------------------------------------------
@@ -44,7 +46,9 @@ public record IngestionStatusDto(
 // Blocklist
 // ---------------------------------------------------------------------------
 
-public record AddBlockedDomainRequest(string Domain, string? Reason, int? ExpiresInHours);
+/// <summary>A block to add. <paramref name="ExpiresInHours"/> up to ten years; 0 or null = permanent.</summary>
+public record AddBlockedDomainRequest(
+    string Domain, [StringLength(500)] string? Reason, [Range(0, 87_600)] int? ExpiresInHours);
 
 public record BlockedDomainDto(long Id, string Domain, string Source, string? Reason, DateTime CreatedAtUtc, bool IsActive, DateTime? ExpiresAtUtc);
 
@@ -66,11 +70,11 @@ public record AlertDto(
 // Allowlist (1.2.0)
 // ---------------------------------------------------------------------------
 
-public record AddAllowedDomainRequest(string Domain, string? Reason);
+public record AddAllowedDomainRequest(string Domain, [StringLength(500)] string? Reason);
 
 public record AllowedDomainDto(long Id, string Domain, string? Reason, DateTime CreatedAtUtc);
 
-public record AddTunneledDomainRequest(string Domain, string? Reason);
+public record AddTunneledDomainRequest(string Domain, [StringLength(500)] string? Reason);
 
 public record TunneledDomainDto(long Id, string Domain, string? Reason, DateTime CreatedAtUtc);
 
@@ -89,7 +93,11 @@ public record CountryTrafficDto(
     long DeniedRequests,
     int Clients);
 
-public record ThreatVerdictDto(string Domain, bool IsMalicious, string Source, string? Details);
+/// <summary>
+/// Verdict for one domain. <paramref name="Status"/> is Clean, Malicious or Unknown; Unknown
+/// means that no provider could check the domain, and the details say why.
+/// </summary>
+public record ThreatVerdictDto(string Domain, bool IsMalicious, string Source, string? Details, string Status);
 
 public record DiagnosticCheckDto(string Name, string Status, string Detail);
 
@@ -97,14 +105,22 @@ public record DiagnosticsReportDto(string Status, bool Healthy, DateTime Generat
 
 public record DigestReportDto(string Title, DateTime FromUtc, DateTime ToUtc, DateTime GeneratedAtUtc, string Text);
 
+/// <summary>
+/// Portable copy of the hand-curated rules. Everything is optional on import: backups of
+/// older versions have no <paramref name="TunneledDomains"/>, and entries that are
+/// damaged by hand editing are skipped instead of failing the whole file.
+/// </summary>
 public record BackupDto(
-    string Version,
-    DateTime ExportedAtUtc,
-    List<BackupBlockedDomainDto> BlockedDomains,
-    List<BackupAllowedDomainDto> AllowedDomains);
+    string? Version,
+    DateTime? ExportedAtUtc,
+    List<BackupBlockedDomainDto?>? BlockedDomains,
+    List<BackupDomainDto?>? AllowedDomains,
+    List<BackupDomainDto?>? TunneledDomains = null);
 
-public record BackupBlockedDomainDto(string Domain, string Source, string? Reason, bool IsActive, DateTime? ExpiresAtUtc);
+public record BackupBlockedDomainDto(
+    string? Domain, string? Source, string? Reason = null, bool IsActive = true, DateTime? ExpiresAtUtc = null);
 
-public record BackupAllowedDomainDto(string Domain, string? Reason);
+/// <summary>An allowlisted or tunneled domain.</summary>
+public record BackupDomainDto(string? Domain, string? Reason = null);
 
-public record RestoreResultDto(int BlockedImported, int AllowedImported, int Skipped);
+public record RestoreResultDto(int BlockedImported, int AllowedImported, int Skipped, int TunneledImported);

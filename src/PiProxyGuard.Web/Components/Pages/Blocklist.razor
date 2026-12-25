@@ -48,26 +48,28 @@
     }
     else
     {
-        <table class="data-table">
-            <thead>
-                <tr><th>Domain</th><th>Source</th><th>Reason</th><th>Expires</th><th></th></tr>
-            </thead>
-            <tbody>
-                @foreach (var item in _items)
-                {
-                    <tr class="@(item.IsActive ? null : "inactive")">
-                        <td class="ellipsis">@item.Domain</td>
-                        <td><span class="badge src-@item.Source.ToLowerInvariant()">@item.Source</span></td>
-                        <td class="ellipsis muted">@(string.IsNullOrEmpty(item.Reason) ? "—" : item.Reason)</td>
-                        <td class="muted">@(item.ExpiresAtUtc is { } exp ? Format.Ago(exp).Replace("ago", "left") : "never")</td>
-                        <td class="num">
-                            <button type="button" class="btn ghost danger" @onclick="() => RemoveAsync(item.Id)" disabled="@_busy">Remove</button>
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-        <p class="muted pad small">Showing @_items.Count entries (max 200). Feed entries reappear on the next update.</p>
+        <div class="table-scroll">
+            <table class="data-table">
+                <thead>
+                    <tr><th>Domain</th><th>Source</th><th>Reason</th><th>Expires</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in _items)
+                    {
+                        <tr class="@(item.IsActive ? null : "inactive")">
+                            <td class="ellipsis">@item.Domain</td>
+                            <td><span class="badge src-@item.Source.ToLowerInvariant()">@item.Source</span></td>
+                            <td class="ellipsis muted">@(string.IsNullOrEmpty(item.Reason) ? "—" : item.Reason)</td>
+                            <td class="muted" title="@(item.ExpiresAtUtc is { } at ? Format.Timestamp(at) : null)">@(item.ExpiresAtUtc is { } exp ? Format.Until(exp) : "never")</td>
+                            <td class="num">
+                                <button type="button" class="btn ghost danger" @onclick="() => RemoveAsync(item.Id)" disabled="@_busy">Remove</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p class="muted pad small">Showing @_items.Count entries (max 200). Removing a Feed or Auto entry also allowlists its domain, so it stays unblocked.</p>
     }
 </section>
 
@@ -112,7 +114,8 @@
                 return;
             }
 
-            _info = $"Blocked {_newDomain.Trim().ToLowerInvariant()}.";
+            _error = result.Warning;
+            _info = result.Warning is null ? $"Blocked {_newDomain.Trim().ToLowerInvariant()}." : null;
             _newDomain = _newReason = string.Empty;
             _newTtl = null;
             await LoadAsync();
@@ -125,10 +128,12 @@
 
     private async Task RemoveAsync(long id)
     {
+        _error = _info = null;
         _busy = true;
         try
         {
-            await Dashboard.RemoveBlockedAsync(id);
+            var result = await Dashboard.RemoveBlockedAsync(id);
+            _error = result.Problem;
             await LoadAsync();
         }
         finally
@@ -145,6 +150,16 @@
         {
             var result = await Dashboard.RefreshFeedsAsync();
             _info = $"Feeds refreshed — {Format.Number(result.TotalActiveDomains)} active domains ({Format.Number(result.FeedDomains)} from feeds).";
+            if (result.Acl == AclWriteResult.NotApplied)
+            {
+                _info = null;
+                _error = DomainAclWriter.NotAppliedMessage;
+            }
+            else if (result.FailedFeeds.Count > 0)
+            {
+                _error = $"Could not read: {string.Join(", ", result.FailedFeeds)}. Existing feed entries were kept.";
+            }
+
             await LoadAsync();
         }
         finally

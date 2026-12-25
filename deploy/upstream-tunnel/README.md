@@ -68,15 +68,15 @@ sudo ./setup-upstream.sh disable                  # all domains go direct again
 ## Docker
 
 In the container the worker seeds an empty `tunnel_domains.acl` on startup, and
-the dashboard keeps it in sync. You still need to add the `cache_peer` block to
-the mounted `squid.conf` once (run `setup-upstream.sh enable ...` against the
-config in the `squid-config` volume, or paste the commented block from
-`deploy/squid.conf.sample`). As with the blocklist, **Squid in Docker does not
-auto-reload**, so after wiring the peer run on the host:
+the dashboard keeps it in sync. You still need to add the parent proxy once: the
+compose file mounts `deploy/squid.conf.sample` as `squid.conf`, so uncomment the
+tunnel block there, fill in the host and port, and restart Squid:
 
 ```bash
-docker exec piproxyguard-squid squid -k reconfigure
+docker compose restart squid
 ```
+
+After that, changes to the domain list reach Squid within a few seconds.
 
 ## Caveats
 

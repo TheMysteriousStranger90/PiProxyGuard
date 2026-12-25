@@ -21,32 +21,34 @@
     }
     else
     {
-        <table class="data-table">
-            <thead>
-                <tr><th>Type</th><th>Client</th><th>Description</th><th>Detected</th><th></th></tr>
-            </thead>
-            <tbody>
-                @foreach (var alert in _alerts)
-                {
-                    <tr class="@(alert.IsAcknowledged ? "inactive" : null)">
-                        <td><span class="badge alert-@alert.Type.ToLowerInvariant()">@alert.Type</span></td>
-                        <td>@alert.ClientIp</td>
-                        <td class="muted">@alert.Description</td>
-                        <td class="muted" title="@Format.Timestamp(alert.DetectedAtUtc)">@Format.Ago(alert.DetectedAtUtc)</td>
-                        <td class="num">
-                            @if (alert.IsAcknowledged)
-                            {
-                                <span class="muted small">ack'd</span>
-                            }
-                            else
-                            {
-                                <button type="button" class="btn ghost" @onclick="() => AcknowledgeAsync(alert.Id)" disabled="@_busy">Acknowledge</button>
-                            }
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+        <div class="table-scroll">
+            <table class="data-table">
+                <thead>
+                    <tr><th>Type</th><th>Client</th><th>Description</th><th>Detected</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var alert in _alerts)
+                    {
+                        <tr class="@(alert.IsAcknowledged ? "inactive" : null)">
+                            <td><span class="badge alert-@alert.Type.ToLowerInvariant()">@alert.Type</span></td>
+                            <td>@alert.ClientIp</td>
+                            <td class="muted">@alert.Description</td>
+                            <td class="muted" title="@Format.Timestamp(alert.DetectedAtUtc)">@Format.Ago(alert.DetectedAtUtc)</td>
+                            <td class="num">
+                                @if (alert.IsAcknowledged)
+                                {
+                                    <span class="muted small">ack'd</span>
+                                }
+                                else
+                                {
+                                    <button type="button" class="btn ghost" @onclick="() => AcknowledgeAsync(alert.Id)" disabled="@_busy">Acknowledge</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     }
 </section>
 

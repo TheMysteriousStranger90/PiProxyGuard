@@ -5,6 +5,7 @@ using PiProxyGuard.Domain.Common;
 using PiProxyGuard.Domain.Entities;
 using PiProxyGuard.Domain.Enums;
 using PiProxyGuard.Infrastructure.Blocklists;
+using PiProxyGuard.Infrastructure.Squid;
 
 namespace PiProxyGuard.Api.Controllers;
 
@@ -32,8 +33,13 @@ public class BlocklistController : ControllerBase
         count = Math.Clamp(count, 1, 1000);
 
         BlockSource? parsedSource = null;
-        if (!string.IsNullOrEmpty(source) && Enum.TryParse<BlockSource>(source, true, out var value))
+        if (!string.IsNullOrEmpty(source))
         {
+            if (!Enum.TryParse<BlockSource>(source, true, out var value) || !Enum.IsDefined(value))
+            {
+                return BadRequest(new { error = $"'{source}' is not a valid source (Manual, Feed, Auto)." });
+            }
+
             parsedSource = value;
         }
 
@@ -74,14 +80,18 @@ public class BlocklistController : ControllerBase
 
         _unitOfWork.BlockedDomains.Add(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        await _updater.UpdateAsync(cancellationToken);
+        var update = await _updater.RebuildAclAsync(cancellationToken);
+        if (update.Acl == AclWriteResult.NotApplied)
+        {
+            return this.SquidRejectedChange();
+        }
 
         var dto = new BlockedDomainDto(
             entity.Id, entity.Domain, entity.Source.ToString(), entity.Reason, entity.CreatedAtUtc, entity.IsActive, entity.ExpiresAtUtc);
         return CreatedAtAction(nameof(GetBlockedDomains), new { search = entity.Domain }, dto);
     }
 
-    /// <summary>Removes a manually blocked domain (feed entries reappear on the next update).</summary>
+    /// <summary>Removes a block. Feed entries reappear on the next feed update; allowlist the domain to prevent that.</summary>
     [HttpDelete("{id:long}")]
     public async Task<IActionResult> RemoveBlockedDomain(long id, CancellationToken cancellationToken)
     {
@@ -93,20 +103,40 @@ public class BlocklistController : ControllerBase
 
         _unitOfWork.BlockedDomains.Remove(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        await _updater.UpdateAsync(cancellationToken);
+        var update = await _updater.RebuildAclAsync(cancellationToken);
+        if (update.Acl == AclWriteResult.NotApplied)
+        {
+            return this.SquidRejectedChange();
+        }
         return NoContent();
     }
 
-    /// <summary>Forces an immediate re-download of all blocklist feeds.</summary>
+    /// <summary>
+    /// Forces an immediate re-download of all blocklist feeds. Feeds that could not be
+    /// read are listed in failedFeeds; existing feed entries are kept in that case.
+    /// </summary>
     [HttpPost("refresh")]
     public async Task<ActionResult<object>> Refresh(CancellationToken cancellationToken)
     {
         var result = await _updater.UpdateAsync(cancellationToken);
+        if (result.Acl == AclWriteResult.NotApplied)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new
+            {
+                error = DomainAclWriter.NotAppliedMessage,
+                result.TotalActiveDomains,
+                result.FeedDomains,
+                aclRewritten = false,
+                result.FailedFeeds
+            });
+        }
+
         return Ok(new
         {
             result.TotalActiveDomains,
             result.FeedDomains,
-            result.AclRewritten
+            aclRewritten = result.Acl == AclWriteResult.Applied,
+            result.FailedFeeds
         });
     }
 }

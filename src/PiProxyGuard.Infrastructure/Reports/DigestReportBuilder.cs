@@ -36,7 +36,7 @@ public class DigestReportBuilder
         var summary = await _unitOfWork.ProxyLogs.GetTrafficSummaryAsync(fromUtc, toUtc, cancellationToken);
         var topClients = await _unitOfWork.ProxyLogs.GetTopClientsAsync(fromUtc, toUtc, 5, cancellationToken);
         var topHosts = await _unitOfWork.ProxyLogs.GetTopHostsAsync(fromUtc, toUtc, 200, cancellationToken);
-        var alerts = await _unitOfWork.Alerts.GetAlertsAsync(onlyUnacknowledged: true, 200, cancellationToken);
+        var alerts = await _unitOfWork.Alerts.GetOpenAlertCountsByTypeAsync(cancellationToken);
 
         var ci = CultureInfo.InvariantCulture;
         var sb = new StringBuilder();
@@ -87,11 +87,10 @@ public class DigestReportBuilder
         }
         sb.Append('\n');
 
-        sb.Append("Open alerts: ").Append(alerts.Count.ToString("N0", ci)).Append('\n');
-        foreach (var group in alerts.GroupBy(a => a.Type).OrderByDescending(g => g.Count()))
+        sb.Append("Open alerts: ").Append(alerts.Sum(a => a.Count).ToString("N0", ci)).Append('\n');
+        foreach (var (type, count) in alerts)
         {
-            sb.Append("  ").Append(group.Key.ToString().PadRight(24))
-                .Append(group.Count().ToString("N0", ci)).Append('\n');
+            sb.Append("  ").Append(type.ToString().PadRight(24)).Append(count.ToString("N0", ci)).Append('\n');
         }
 
         return new DigestReport(title, fromUtc, toUtc, DateTime.UtcNow, sb.ToString());

@@ -5,15 +5,15 @@
 #   docker buildx bake
 #
 #   # build and PUSH the full multi-arch manifest to a registry:
-#   REGISTRY=ghcr.io/youruser TAG=1.2.0 docker buildx bake --push
+#   REGISTRY=ghcr.io/youruser TAG=X.Y.Z docker buildx bake --push
 #
 # Variables (override with env or --set):
 #   REGISTRY  image name prefix      (default: piproxyguard)
-#   TAG       image tag              (default: 1.2.0)
+#   TAG       image tag              (default: dev)
 #   PLATFORMS comma-separated list   (default: linux/amd64,linux/arm64)
 # ---------------------------------------------------------------------------
 variable "REGISTRY" { default = "piproxyguard" }
-variable "TAG"      { default = "1.2.0" }
+variable "TAG"      { default = "dev" }
 variable "PLATFORMS" { default = "linux/amd64,linux/arm64" }
 
 group "default" {
@@ -24,7 +24,6 @@ target "_common" {
   context    = "."
   platforms  = split(",", PLATFORMS)
   args       = { VERSION = "${TAG}" }
-  labels     = { "org.opencontainers.image.source" = "https://github.com/AndreyDavydov/PiProxyGuard" }
 }
 
 target "api" {

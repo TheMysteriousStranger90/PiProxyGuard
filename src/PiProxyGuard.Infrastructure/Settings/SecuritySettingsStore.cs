@@ -123,6 +123,7 @@ public sealed class SecuritySettingsStore : ISecuritySettingsStore, IDisposable
         row.GeoIpAsnDatabasePath = NullIfBlank(s.GeoIpAsnDatabasePath);
 
         row.UrlhausEnabled = s.UrlhausEnabled;
+        row.UrlhausAuthKey = NullIfBlank(s.UrlhausAuthKey);
         row.VirusTotalApiKey = NullIfBlank(s.VirusTotalApiKey);
         row.AbuseIpDbApiKey = NullIfBlank(s.AbuseIpDbApiKey);
         row.AbuseIpDbScoreThreshold = Math.Clamp(s.AbuseIpDbScoreThreshold, 1, 100);
@@ -146,6 +147,7 @@ public sealed class SecuritySettingsStore : ISecuritySettingsStore, IDisposable
         NullIfBlank(row.GeoIpCountryDatabasePath),
         NullIfBlank(row.GeoIpAsnDatabasePath),
         row.UrlhausEnabled,
+        NullIfBlank(row.UrlhausAuthKey),
         NullIfBlank(row.VirusTotalApiKey),
         NullIfBlank(row.AbuseIpDbApiKey),
         row.AbuseIpDbScoreThreshold > 0 ? row.AbuseIpDbScoreThreshold : 50,
@@ -167,6 +169,7 @@ public sealed class SecuritySettingsStore : ISecuritySettingsStore, IDisposable
         NullIfBlank(geo.CountryDatabasePath),
         NullIfBlank(geo.AsnDatabasePath),
         ti.UrlhausEnabled,
+        NullIfBlank(ti.UrlhausAuthKey),
         NullIfBlank(ti.VirusTotalApiKey),
         NullIfBlank(ti.AbuseIpDbApiKey),
         ti.AbuseIpDbScoreThreshold > 0 ? ti.AbuseIpDbScoreThreshold : 50,

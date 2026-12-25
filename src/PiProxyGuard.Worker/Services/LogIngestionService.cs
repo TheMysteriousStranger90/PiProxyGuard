@@ -1,32 +1,26 @@
 using Microsoft.Extensions.Options;
-using PiProxyGuard.Domain.Abstractions;
-using PiProxyGuard.Domain.Abstractions.Repositories;
-using PiProxyGuard.Domain.Entities;
 using PiProxyGuard.Infrastructure.Options;
 using PiProxyGuard.Infrastructure.Parsing;
 
 namespace PiProxyGuard.Worker.Services;
 
 /// <summary>
-/// Tails the Squid access log, parses new lines and stores them in SQLite.
-/// Resumes from the last byte offset after restarts and survives log rotation.
-/// Persistence goes through <see cref="IUnitOfWork"/>.
+/// Polls the Squid access log and stores new lines through the <see cref="LogIngestor"/>.
+/// A backlog (first start, long downtime) is worked off batch by batch, so memory use
+/// does not depend on the size of the log.
 /// </summary>
 public class LogIngestionService : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly IProxyLogParser _parser;
     private readonly AccessLogOptions _options;
     private readonly ILogger<LogIngestionService> _logger;
 
     public LogIngestionService(
         IServiceScopeFactory scopeFactory,
-        IProxyLogParser parser,
         IOptions<AccessLogOptions> options,
         ILogger<LogIngestionService> logger)
     {
         _scopeFactory = scopeFactory;
-        _parser = parser;
         _options = options.Value;
         _logger = logger;
     }
@@ -39,7 +33,7 @@ public class LogIngestionService : BackgroundService
         {
             try
             {
-                await IngestOnceAsync(stoppingToken);
+                await IngestNewLinesAsync(stoppingToken);
             }
             catch (OperationCanceledException)
             {
@@ -54,69 +48,30 @@ public class LogIngestionService : BackgroundService
         }
     }
 
-    private async Task IngestOnceAsync(CancellationToken cancellationToken)
+    private async Task IngestNewLinesAsync(CancellationToken cancellationToken)
     {
-        using var scope = _scopeFactory.CreateScope();
-        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
-
-        var state = await unitOfWork.IngestionStates.GetByFilePathAsync(_options.Path, cancellationToken)
-            ?? new LogIngestionState { FilePath = _options.Path };
-
-        var result = LogFileTailer.ReadNewLines(_options.Path, state.Offset, state.FirstLineFingerprint);
-
-        var parsed = 0;
-        var batch = new List<ProxyLogEntry>(_options.BatchSize);
-
-        foreach (var line in result.Lines)
+        var stored = 0;
+        var skipped = 0;
+        IngestedBatch batch;
+        do
         {
-            if (_parser.TryParse(line, out var entry))
-            {
-                batch.Add(entry!);
-                parsed++;
+            using var scope = _scopeFactory.CreateScope();
+            batch = await scope.ServiceProvider.GetRequiredService<LogIngestor>().IngestBatchAsync(cancellationToken);
+            stored += batch.Stored;
+            skipped += batch.Skipped;
+        }
+        while (!batch.EndReached);
 
-                if (batch.Count >= _options.BatchSize)
-                {
-                    unitOfWork.ProxyLogs.AddRange(batch);
-                    await unitOfWork.SaveChangesAsync(cancellationToken);
-                    batch.Clear();
-                }
-            }
+        if (skipped > 0)
+        {
+            _logger.LogWarning("Skipped {Count} log line(s) that are not in the Squid native format", skipped);
         }
 
-        if (batch.Count > 0)
+        if (stored > 0)
         {
-            unitOfWork.ProxyLogs.AddRange(batch);
+            using var scope = _scopeFactory.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<LogIngestor>().DeleteExpiredEntriesAsync(cancellationToken);
+            _logger.LogInformation("Ingested {Count} log entries", stored);
         }
-
-        // Always advance the heartbeat so the diagnostics freshness check reflects
-        // that the poller is alive and keeping up. An idle proxy (no new requests)
-        // must not be reported as an ingestion failure / readiness 503.
-        state.Offset = result.NewOffset;
-        state.FirstLineFingerprint = result.FirstLineFingerprint;
-        state.UpdatedAtUtc = DateTime.UtcNow;
-
-        if (state.Id == 0)
-        {
-            unitOfWork.IngestionStates.Add(state);
-        }
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
-        if (parsed > 0)
-        {
-            await CleanupOldEntriesAsync(unitOfWork, cancellationToken);
-            _logger.LogInformation("Ingested {Count} log entries (offset {Offset})", parsed, state.Offset);
-        }
-    }
-
-    private async Task CleanupOldEntriesAsync(IUnitOfWork unitOfWork, CancellationToken cancellationToken)
-    {
-        if (_options.RetentionDays <= 0)
-        {
-            return;
-        }
-
-        var cutoff = DateTime.UtcNow.AddDays(-_options.RetentionDays);
-        await unitOfWork.ProxyLogs.DeleteOlderThanAsync(cutoff, cancellationToken);
     }
 }

@@ -1,5 +1,90 @@
 # Changelog
 
+## 2.1.0 — .NET 10, blocks that really apply & safe upgrades
+
+### Upgrading from 2.0.0
+- **Your settings move to `/etc/piproxyguard/appsettings.local.json`.** The package and
+  `install.sh` replace `/opt/piproxyguard/*/appsettings.json` on every upgrade, which used
+  to drop your changes, including `Api:ApiKey`, and left the API open. Values you had
+  changed are now moved to the new file automatically; the old files stay in
+  `/etc/piproxyguard/pre-upgrade/`.
+- **Replace your Telegram bot token if you use one.** Up to 2.0.0 it was written to the
+  service log as part of the request address.
+- **URLhaus lookups need a free Auth-Key** from [auth.abuse.ch](https://auth.abuse.ch/),
+  entered on the **Settings** page. Without one URLhaus is not asked.
+- **The sample `ClientProfiles` are gone from the shipped settings.** They changed the
+  thresholds of real devices at `192.168.1.50` and `192.168.9.0/24`. The README shows how
+  to define your own.
+- Services now refuse to start with an impossible interval or batch size and name the
+  setting, instead of running in an endless loop.
+- Database migrations `AddUrlhausAuthKey` and `AddJobStates` are applied on startup.
+
+### Added
+- **URLhaus Auth-Key** in the dashboard and `GET`/`PUT /api/security/settings`
+  (write-only, like the other keys).
+- **Honest threat-intel results.** `GET /api/threat-intel/check` returns a `status` of
+  `Clean`, `Malicious` or `Unknown`. A provider that refuses or fails no longer counts as
+  "clean", and the details name it.
+- **Tunneled domains in backups.** `GET /api/backup/export` contains them, and `import`
+  reports `tunneledImported`. Backups of older versions can still be imported.
+- **`Api:DataProtectionKeysPath`** keeps the keys that protect dashboard forms, so open
+  pages survive a restart.
+- **Package test.** `scripts/e2e-deb.sh` installs, upgrades and removes the `.deb` in an
+  arm64 Debian container with systemd and a real Squid.
+
+### Changed
+- **.NET 10** (LTS), with all packages updated. This also removes the vulnerable SQLite
+  library of 2.0.0 (GHSA-2m69-gcr7-jv3q).
+- The URLhaus download feed was retired by abuse.ch and is replaced by the key-less
+  `malware-filter` mirror.
+- **`502` when Squid was not updated.** Changes to the blocklist, allowlist and tunnel
+  answer `502`, and the dashboard shows a warning, when a rule was saved but Squid did not
+  accept it. The Worker retries.
+- Every failed `/api` request is answered with `{ "error": "..." }`, and all times are UTC with a `Z`.
+- Package: program files belong to root, the data directory is private to the service, and
+  `bash`, `ca-certificates` and `openssl` are now dependencies.
+- The solution file is now `PiProxyGuard.slnx`.
+
+### Fixed
+- **Blocklist:** a feed that could not be downloaded removed all of its domains from the
+  blocklist. Entries are now removed only when every feed answered.
+- **Automatic blocks** (DGA and threat intel) reached Squid only with the next feed update,
+  up to 12 hours later, and were lost when the alert was a repeat. They now apply at once.
+- **Temporary blocks:** `expiresInHours` was ignored for manual entries. Expired blocks are
+  now released within 5 minutes.
+- Adding or removing a domain no longer downloads all feeds again.
+- **Alerts** for contacts with blocked domains include subdomains and skip allowlisted
+  domains.
+- **Squid reload:** the command has a 30-second limit, so a hanging `squid -k reconfigure`
+  can no longer block the services.
+- **Log ingestion** counts bytes, stores entries and position together, and reads a rotated
+  file to its end: no lost or duplicated requests, and large logs are read in parts.
+- **Upstream tunnel** in the `.deb`: adding a domain failed with an error, because the
+  service could neither write the list nor reload Squid.
+- **Transparent mode:** `piproxyguard-transparent disable` always ended with an error, and
+  left the intercept block in `squid.conf` when the firewall rules were already gone. An
+  upgrade keeps the chosen network interfaces, and on Debian 12 enabling it during
+  installation works.
+- **`squid.conf`:** two lines that current Squid versions report as errors are removed,
+  also from an existing file (a backup is saved next to it).
+- **Docker:** the API health check called `wget`, which the image does not have; Squid now
+  notices changed lists by itself; the tunnel works; Squid's logs and the container output
+  no longer grow without limit; image labels name the right repository.
+- **Daily digest** is not sent twice after a restart, is retried when delivery fails, and
+  counts all open alerts.
+- **Notifications:** a silent mail server cannot block the Worker, and long Telegram
+  messages are shortened to the allowed length.
+- **GeoIP:** a damaged database file is ignored instead of causing errors.
+- **Backup import** skips duplicate and unusable entries instead of failing with `500`.
+- **Dashboard:** the "Expires" column shows the remaining time, the version is the real
+  one, and background refreshes run only while a page is open. Tables are no longer cut
+  off in narrow windows, where the **Remove** button was out of reach.
+
+### Security
+- The Telegram token and keys inside feed addresses are no longer logged, short secrets
+  are masked completely, and the API key is compared in constant time.
+- Unexpected errors are answered without internal details.
+
 ## 2.0.0 — GeoIP, multi-provider threat intel & scheduled automation
 
 ### Added

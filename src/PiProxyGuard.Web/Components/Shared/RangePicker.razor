@@ -1,8 +1,8 @@
-<div class="range-picker">
+<div class="filters">
     @foreach (var option in Options)
     {
         <button type="button"
-                class="range-btn @(option.Hours == Hours ? "active" : null)"
+                class="chip @(option.Hours == Hours ? "active" : null)"
                 @onclick="() => OnChange.InvokeAsync(option.Hours)">
             @option.Label
         </button>

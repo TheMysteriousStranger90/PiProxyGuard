@@ -1,0 +1,18 @@
+#!/bin/sh
+# PiProxyGuard preinst: versions up to 2.0.0 kept user changes in the appsettings.json
+# files that this package is about to replace. Save them; postinst moves the changed
+# values to /etc/piproxyguard/appsettings.local.json.
+set -e
+
+INSTALL_DIR=/opt/piproxyguard
+CONF_DIR=/etc/piproxyguard
+
+if [ "$1" = "upgrade" ] && [ ! -f "$CONF_DIR/appsettings.local.json" ] \
+   && [ -f "$INSTALL_DIR/api/appsettings.json" ] && [ -f "$INSTALL_DIR/worker/appsettings.json" ]; then
+    mkdir -p "$CONF_DIR/pre-upgrade"
+    chmod 700 "$CONF_DIR/pre-upgrade"
+    cp "$INSTALL_DIR/api/appsettings.json"    "$CONF_DIR/pre-upgrade/api.json"
+    cp "$INSTALL_DIR/worker/appsettings.json" "$CONF_DIR/pre-upgrade/worker.json"
+fi
+
+exit 0

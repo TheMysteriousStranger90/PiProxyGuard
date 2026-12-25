@@ -27,16 +27,16 @@ public class TunnelAclUpdater
         _logger = logger;
     }
 
-    /// <summary>Rewrites the ACL from the database; returns true when it changed.</summary>
-    public async Task<bool> UpdateAsync(CancellationToken cancellationToken)
+    /// <summary>Brings the ACL in line with the database.</summary>
+    public async Task<AclWriteResult> UpdateAsync(CancellationToken cancellationToken)
     {
         var domains = await _unitOfWork.TunneledDomains.GetAllDomainNamesAsync(cancellationToken);
-        var rewritten = await _aclWriter.WriteIfChangedAsync(domains, cancellationToken);
+        var result = await _aclWriter.WriteIfChangedAsync(domains, cancellationToken);
+        if (result != AclWriteResult.Unchanged)
+        {
+            _logger.LogInformation("Upstream-tunnel update: {Count} domains, {Result}", domains.Count, result);
+        }
 
-        _logger.LogInformation(
-            "Upstream-tunnel update finished: {Count} domains, ACL rewritten: {Rewritten}",
-            domains.Count, rewritten);
-
-        return rewritten;
+        return result;
     }
 }

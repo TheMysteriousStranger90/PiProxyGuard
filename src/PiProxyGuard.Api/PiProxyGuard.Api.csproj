@@ -2,6 +2,10 @@
 
   <PropertyGroup>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- .NET 10 ships blazor.web.js as a static web asset and only adds it to projects
+         that contain a .razor file. All components live in PiProxyGuard.Web, so ask for
+         it explicitly; without it the dashboard renders but is not interactive. -->
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
   </PropertyGroup>
 
   <ItemGroup>

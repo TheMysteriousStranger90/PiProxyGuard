@@ -3,21 +3,17 @@ using PiProxyGuard.Domain.Abstractions;
 namespace PiProxyGuard.Infrastructure.ThreatIntel;
 
 /// <summary>
-/// Fans a domain lookup out across every configured provider (URLhaus,
-/// VirusTotal, AbuseIPDB) and returns the first malicious verdict it finds, so
-/// a single positive from any feed is enough to flag a host. Disabled providers
-/// are skipped; when none are enabled (or all return clean) a clean verdict is
-/// returned. This is the public <see cref="IThreatIntelClient"/> the API and the
-/// background scanner consume.
+/// Asks every configured provider (URLhaus, VirusTotal, AbuseIPDB) in turn. The first
+/// malicious verdict wins, so a single positive is enough to flag a host. The domain is
+/// clean when at least one provider checked it and none objected, and unknown when none
+/// could check it; providers that failed are named in the details. This is the public
+/// <see cref="IThreatIntelClient"/> the API and the background scanner consume.
 /// </summary>
 public class CompositeThreatIntelClient : IThreatIntelClient
 {
     private readonly IReadOnlyList<IThreatIntelClient> _providers;
 
-    public CompositeThreatIntelClient(IEnumerable<IThreatIntelClient> providers)
-    {
-        _providers = providers.ToList();
-    }
+    public CompositeThreatIntelClient(IEnumerable<IThreatIntelClient> providers) => _providers = providers.ToList();
 
     public string Source => "Composite";
 
@@ -25,28 +21,31 @@ public class CompositeThreatIntelClient : IThreatIntelClient
 
     public async Task<ThreatVerdict> CheckDomainAsync(string domain, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(domain))
-        {
-            return ThreatVerdict.Clean(domain, Source);
-        }
+        var answered = new List<string>();
+        var notes = new List<string>();
 
-        var enabled = _providers.Where(p => p.IsEnabled).ToList();
-        if (enabled.Count == 0)
-        {
-            return ThreatVerdict.Clean(domain, Source);
-        }
-
-        var lastSource = Source;
-        foreach (var provider in enabled)
+        foreach (var provider in _providers.Where(p => p.IsEnabled))
         {
             var verdict = await provider.CheckDomainAsync(domain, cancellationToken);
-            lastSource = provider.Source;
             if (verdict.IsMalicious)
             {
                 return verdict;
             }
+
+            if (verdict.Status == ThreatStatus.Clean)
+            {
+                answered.Add(provider.Source);
+            }
+
+            if (verdict.Details is not null)
+            {
+                notes.Add($"{provider.Source}: {verdict.Details}");
+            }
         }
 
-        return ThreatVerdict.Clean(domain, lastSource);
+        var details = notes.Count > 0 ? string.Join("; ", notes) : null;
+        return answered.Count > 0
+            ? ThreatVerdict.Clean(domain, string.Join(", ", answered), details)
+            : ThreatVerdict.Unknown(domain, Source, details ?? "Threat-intel providers are not configured.");
     }
 }

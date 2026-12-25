@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using PiProxyGuard.Api.Contracts;
 using PiProxyGuard.Domain.Abstractions;
+using PiProxyGuard.Domain.Common;
 
 namespace PiProxyGuard.Api.Controllers;
 
@@ -40,7 +41,8 @@ public class NotificationsController : ControllerBase
 
         var current = await _store.GetAsync(cancellationToken);
 
-        if (!Enum.TryParse<NotificationSeverity>(request.MinimumSeverity, true, out var severity))
+        if (!Enum.TryParse<NotificationSeverity>(request.MinimumSeverity, true, out var severity)
+            || !Enum.IsDefined(severity))
         {
             return BadRequest(new
                 { error = $"'{request.MinimumSeverity}' is not a valid severity (Info, Warning, Critical)." });
@@ -123,7 +125,7 @@ public class NotificationsController : ControllerBase
         s.MinimumSeverity.ToString(),
         s.TelegramEnabled,
         !string.IsNullOrWhiteSpace(s.TelegramBotToken),
-        Mask(s.TelegramBotToken),
+        SecretMask.Preview(s.TelegramBotToken),
         s.TelegramChatId,
         s.EmailEnabled,
         s.EmailHost,
@@ -133,16 +135,4 @@ public class NotificationsController : ControllerBase
         !string.IsNullOrWhiteSpace(s.EmailPassword),
         s.EmailFrom,
         s.EmailTo);
-
-    private static string? Mask(string? secret)
-    {
-        if (string.IsNullOrWhiteSpace(secret))
-        {
-            return null;
-        }
-
-        var trimmed = secret.Trim();
-        var tail = trimmed.Length <= 4 ? trimmed : trimmed[^4..];
-        return $"\u2022\u2022\u2022{tail}";
-    }
 }

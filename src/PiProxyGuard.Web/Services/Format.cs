@@ -53,6 +53,20 @@ public static class Format
         return $"{(int)delta.TotalDays} d ago";
     }
 
+    /// <summary>Compact "in x hours" style time until a UTC instant.</summary>
+    public static string Until(DateTime utc)
+    {
+        var delta = utc - DateTime.UtcNow;
+        return delta.TotalMinutes switch
+        {
+            <= 0 => "expiring",
+            < 1 => "in less than 1 min",
+            < 59.5 => $"in {Math.Round(delta.TotalMinutes)} min",
+            < 23.5 * 60 => $"in {Math.Round(delta.TotalHours)} h",
+            _ => $"in {Math.Round(delta.TotalDays)} d"
+        };
+    }
+
     /// <summary>Short UTC timestamp for tables.</summary>
     public static string Timestamp(DateTime utc) =>
         utc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC";

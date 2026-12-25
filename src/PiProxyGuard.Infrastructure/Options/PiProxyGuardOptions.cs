@@ -19,7 +19,7 @@ public class AccessLogOptions
 
 public class BlocklistFeedOptions
 {
-    /// <summary>Feed URL to download.</summary>
+    /// <summary>Feed URL to download. Blank = feed switched off (handy for environment overrides).</summary>
     public string Url { get; set; } = string.Empty;
 
     /// <summary>Payload format: "hosts", "plain" or "html".</summary>
@@ -45,8 +45,8 @@ public class BlocklistOptions
     public string ReloadCommand { get; set; } = "squid -k reconfigure";
 
     /// <summary>
-    /// Keep a ".bak" copy of the ACL before each rewrite and restore it if the
-    /// reload command fails, so a bad blocklist can never wedge the proxy.
+    /// Restore the previous ACL (kept in memory) if the reload command fails, so a
+    /// bad blocklist can never wedge the proxy.
     /// </summary>
     public bool BackupAclBeforeWrite { get; set; } = true;
 }
@@ -121,8 +121,8 @@ public class DetectionOptions
     public bool AutoBlockSuspiciousHosts { get; set; }
 
     /// <summary>
-    /// Lifetime of an automatic block. After it elapses the auto-block sweep
-    /// removes the entry. 0 = permanent auto-blocks.
+    /// Lifetime of an automatic block. The entry is removed within minutes after it
+    /// elapses. 0 = permanent auto-blocks.
     /// </summary>
     public int AutoBlockTtlHours { get; set; } = 24;
 
@@ -168,6 +168,12 @@ public class ApiOptions
     /// 0 (default) disables rate limiting.
     /// </summary>
     public int RateLimitPerMinute { get; set; }
+
+    /// <summary>
+    /// Directory for the keys that protect dashboard form tokens. Without one they live in
+    /// memory (the service user has no home directory) and open pages break on a restart.
+    /// </summary>
+    public string? DataProtectionKeysPath { get; set; }
 
     /// <summary>
     /// When true, enables HSTS and redirects HTTP to HTTPS. Requires an HTTPS
@@ -244,8 +250,11 @@ public class ThreatIntelOptions
 {
     public const string SectionName = "ThreatIntel";
 
-    /// <summary>Enable the free URLhaus host lookup.</summary>
+    /// <summary>Use the free URLhaus host lookup once <see cref="UrlhausAuthKey"/> is set.</summary>
     public bool UrlhausEnabled { get; set; } = true;
+
+    /// <summary>Personal Auth-Key from https://auth.abuse.ch/ (free), required by URLhaus.</summary>
+    public string? UrlhausAuthKey { get; set; }
 
     /// <summary>Optional VirusTotal API key. When set, the VirusTotal v3 domain lookup is enabled.</summary>
     public string? VirusTotalApiKey { get; set; }

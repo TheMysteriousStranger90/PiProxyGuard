@@ -1,23 +1,34 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PiProxyGuard.Domain.Abstractions;
-using PiProxyGuard.Domain.Entities;
-using PiProxyGuard.Domain.Enums;
+using PiProxyGuard.Domain.Common;
 using PiProxyGuard.Infrastructure.Options;
 using PiProxyGuard.Infrastructure.Squid;
 
 namespace PiProxyGuard.Infrastructure.Blocklists;
 
-public record BlocklistUpdateResult(int TotalActiveDomains, int FeedDomains, bool AclRewritten);
+/// <summary>
+/// Outcome of a blocklist update. <paramref name="FailedFeeds"/> names the feeds that
+/// could not be read (without credentials that may be part of their URL).
+/// </summary>
+public record BlocklistUpdateResult(
+    int TotalActiveDomains, int FeedDomains, AclWriteResult Acl, IReadOnlyList<string> FailedFeeds);
+
+/// <summary>Outcome of bringing the Squid ACL in line with the database.</summary>
+public record AclRebuildResult(int ActiveDomains, AclWriteResult Acl);
 
 /// <summary>
-/// Downloads all configured blocklist feeds, synchronizes them into the
-/// database (keeping manual/auto entries intact) and rewrites the Squid
-/// ACL file when the effective set of domains changed. Persistence goes
-/// through <see cref="IUnitOfWork"/> and the blocklist repository.
+/// Keeps the Squid ACL in line with the block and allow entries in the database.
+/// <see cref="RebuildAclAsync"/> does only that and belongs after every edit;
+/// <see cref="UpdateAsync"/> downloads the configured feeds first. An unreadable
+/// feed never removes existing entries. Persistence goes through
+/// <see cref="IUnitOfWork"/> and the blocklist repository.
 /// </summary>
 public class BlocklistUpdater
 {
+    // Two overlapping rebuilds in one process would write the same file at once.
+    private static readonly SemaphoreSlim RebuildGate = new(1, 1);
+
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IUnitOfWork _unitOfWork;
     private readonly SquidAclWriter _aclWriter;
@@ -38,60 +49,96 @@ public class BlocklistUpdater
         _logger = logger;
     }
 
+    /// <summary>Downloads the feeds, synchronizes them into the database and rebuilds the ACL.</summary>
     public async Task<BlocklistUpdateResult> UpdateAsync(CancellationToken cancellationToken)
     {
-        var feedDomains = await DownloadFeedsAsync(cancellationToken);
-        await SyncFeedDomainsAsync(feedDomains, cancellationToken);
-
-        await SweepExpiredAutoBlocksAsync(cancellationToken);
-
-        var activeDomains = await _unitOfWork.BlockedDomains.GetActiveDomainNamesAsync(cancellationToken);
-
-        // The allowlist always wins: never emit an allowlisted domain to the ACL.
-        var allowlist = await _unitOfWork.AllowedDomains.GetAllDomainNamesAsync(cancellationToken);
-        var effectiveDomains = FilterAllowlisted(activeDomains, allowlist);
-
-        var aclRewritten = await _aclWriter.WriteIfChangedAsync(effectiveDomains, cancellationToken);
+        var (feedDomains, failedFeeds) = await DownloadFeedsAsync(cancellationToken);
+        await SyncFeedDomainsAsync(feedDomains, failedFeeds, cancellationToken);
+        var acl = await RebuildAclAsync(cancellationToken);
 
         _logger.LogInformation(
-            "Blocklist update finished: {Total} active domains ({FromFeeds} from feeds, {Allowed} allowlisted), ACL rewritten: {Rewritten}",
-            effectiveDomains.Count, feedDomains.Count, activeDomains.Count - effectiveDomains.Count, aclRewritten);
+            "Blocklist update finished: {Total} active domains ({FromFeeds} from feeds), ACL: {Result}",
+            acl.ActiveDomains, feedDomains.Count, acl.Acl);
 
-        return new BlocklistUpdateResult(effectiveDomains.Count, feedDomains.Count, aclRewritten);
+        return new BlocklistUpdateResult(acl.ActiveDomains, feedDomains.Count, acl.Acl, failedFeeds);
     }
 
-    private async Task<HashSet<string>> DownloadFeedsAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Releases expired blocks and rewrites the ACL from the database when it differs.
+    /// Never touches the network, so it is cheap enough to run after every edit.
+    /// </summary>
+    public async Task<AclRebuildResult> RebuildAclAsync(CancellationToken cancellationToken)
+    {
+        await RebuildGate.WaitAsync(cancellationToken);
+        try
+        {
+            await ReleaseExpiredBlocksAsync(cancellationToken);
+
+            // The allowlist always wins: never emit an allowlisted domain to the ACL.
+            var activeDomains = await _unitOfWork.BlockedDomains.GetActiveDomainNamesAsync(cancellationToken);
+            var allowlist = (await _unitOfWork.AllowedDomains.GetAllDomainNamesAsync(cancellationToken))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var effectiveDomains = activeDomains.Where(d => !DomainUtils.IsCoveredBy(d, allowlist)).ToList();
+
+            var result = await _aclWriter.WriteIfChangedAsync(effectiveDomains, cancellationToken);
+            return new AclRebuildResult(effectiveDomains.Count, result);
+        }
+        finally
+        {
+            RebuildGate.Release();
+        }
+    }
+
+    private async Task<(HashSet<string> Domains, List<string> FailedFeeds)> DownloadFeedsAsync(
+        CancellationToken cancellationToken)
     {
         var domains = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var failedFeeds = new List<string>();
         var client = _httpClientFactory.CreateClient("blocklists");
 
-        foreach (var feed in _options.Feeds)
+        foreach (var feed in ActiveFeeds)
         {
+            var name = DisplayName(feed.Url);
             try
             {
                 var content = await client.GetStringAsync(feed.Url, cancellationToken);
-                var source = CreateSource(feed);
-                var count = 0;
-
-                foreach (var domain in source.ExtractDomains(content))
+                var extracted = CreateSource(feed).ExtractDomains(content).ToList();
+                if (extracted.Count == 0)
                 {
-                    if (domains.Add(domain))
-                    {
-                        count++;
-                    }
+                    // An empty body or a sign-in page answers 200 as well; trusting it
+                    // would release every domain of the feed.
+                    failedFeeds.Add(name);
+                    _logger.LogWarning("Feed {Feed} contains no domains; treating it as failed", name);
+                    continue;
                 }
 
-                _logger.LogInformation("Feed {Url}: {Count} new domains", feed.Url, count);
+                var knownBefore = domains.Count;
+                domains.UnionWith(extracted);
+                _logger.LogInformation("Feed {Feed}: {Count} new domains", name, domains.Count - knownBefore);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                // One broken feed must not break the whole update cycle.
-                _logger.LogWarning(ex, "Failed to download or parse feed {Url}", feed.Url);
+                // One broken feed must not break the whole update cycle. This includes
+                // OperationCanceledException: HttpClient reports its own timeout that way.
+                failedFeeds.Add(name);
+                _logger.LogWarning(ex, "Failed to download or parse feed {Feed}", name);
             }
         }
 
-        return domains;
+        return (domains, failedFeeds);
     }
+
+    private IEnumerable<BlocklistFeedOptions> ActiveFeeds =>
+        _options.Feeds.Where(feed => !string.IsNullOrWhiteSpace(feed.Url));
+
+    /// <summary>
+    /// Host and file name of a feed URL. The path in between is left out because some
+    /// providers (abuse.ch exports) carry the personal access key there.
+    /// </summary>
+    private static string DisplayName(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            ? $"{uri.Host}/…/{uri.Segments[^1].Trim('/')}"
+            : "invalid feed URL";
 
     private static Domain.Abstractions.IBlocklistSource CreateSource(BlocklistFeedOptions feed) =>
         feed.Format.ToLowerInvariant() switch
@@ -102,51 +149,44 @@ public class BlocklistUpdater
             _ => new PlainTextBlocklistSource(feed.Format)
         };
 
-    private async Task SyncFeedDomainsAsync(HashSet<string> feedDomains, CancellationToken cancellationToken)
+    private async Task SyncFeedDomainsAsync(
+        HashSet<string> feedDomains, List<string> failedFeeds, CancellationToken cancellationToken)
     {
-        if (_options.Feeds.Count == 0)
+        if (!ActiveFeeds.Any())
         {
             return;
         }
 
         var repository = _unitOfWork.BlockedDomains;
-        var existing = await repository.GetFeedEntriesAsync(cancellationToken);
-
-        // Remove feed entries that disappeared from all feeds.
-        var stale = existing.Values.Where(d => !feedDomains.Contains(d.Domain)).ToList();
-        repository.RemoveRange(stale);
-
-        // Add new feed entries (manual/auto entries take precedence and are not duplicated).
-        var nonFeedDomains = await repository.GetNonFeedDomainNamesAsync(cancellationToken);
-        var occupied = nonFeedDomains.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var existing = (await repository.GetFeedDomainNamesAsync(cancellationToken))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         // Never re-add a domain the user has allowlisted (e.g. one they removed from
         // the blocklist). Without this the feed sync would instantly undo the removal.
         var allowlisted = (await _unitOfWork.AllowedDomains.GetAllDomainNamesAsync(cancellationToken))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        var now = DateTime.UtcNow;
-        foreach (var domain in feedDomains)
+        // Add before removing, so an interrupted sync blocks too much rather than too little.
+        var added = feedDomains.Where(d => !existing.Contains(d) && !allowlisted.Contains(d)).ToList();
+        await repository.AddFeedDomainsAsync(added, DateTime.UtcNow, cancellationToken);
+
+        if (failedFeeds.Count > 0)
         {
-            if (!existing.ContainsKey(domain) && !occupied.Contains(domain) && !allowlisted.Contains(domain))
-            {
-                repository.Add(new BlockedDomain
-                {
-                    Domain = domain,
-                    Source = BlockSource.Feed,
-                    Reason = "blocklist feed",
-                    CreatedAtUtc = now,
-                    IsActive = true
-                });
-            }
+            // Entries do not record which feed they came from, so with a feed missing a
+            // "stale" entry may simply belong to it. Keep everything until all feeds answer.
+            _logger.LogWarning(
+                "Keeping all existing feed entries because {Count} feed(s) failed: {Feeds}",
+                failedFeeds.Count, string.Join(", ", failedFeeds));
+            return;
         }
 
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        var stale = existing.Where(d => !feedDomains.Contains(d)).ToList();
+        await repository.RemoveFeedDomainsAsync(stale, cancellationToken);
     }
 
-    private async Task SweepExpiredAutoBlocksAsync(CancellationToken cancellationToken)
+    private async Task ReleaseExpiredBlocksAsync(CancellationToken cancellationToken)
     {
-        var expired = await _unitOfWork.BlockedDomains.GetExpiredAutoBlocksAsync(DateTime.UtcNow, cancellationToken);
+        var expired = await _unitOfWork.BlockedDomains.GetExpiredBlocksAsync(DateTime.UtcNow, cancellationToken);
         if (expired.Count == 0)
         {
             return;
@@ -154,40 +194,6 @@ public class BlocklistUpdater
 
         _unitOfWork.BlockedDomains.RemoveRange(expired);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        _logger.LogInformation("Released {Count} expired auto-block(s)", expired.Count);
-    }
-
-    private static IReadOnlyList<string> FilterAllowlisted(
-        IReadOnlyList<string> domains, IReadOnlyList<string> allowlist)
-    {
-        if (allowlist.Count == 0)
-        {
-            return domains;
-        }
-
-        var allowSet = allowlist.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return domains.Where(d => !IsAllowlisted(d, allowSet)).ToList();
-    }
-
-    private static bool IsAllowlisted(string domain, HashSet<string> allowlist)
-    {
-        var current = domain;
-        while (!string.IsNullOrEmpty(current))
-        {
-            if (allowlist.Contains(current))
-            {
-                return true;
-            }
-
-            var dot = current.IndexOf('.', StringComparison.Ordinal);
-            if (dot < 0)
-            {
-                break;
-            }
-
-            current = current[(dot + 1)..];
-        }
-
-        return false;
+        _logger.LogInformation("Released {Count} expired block(s)", expired.Count);
     }
 }

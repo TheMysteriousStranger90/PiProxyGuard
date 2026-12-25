@@ -28,6 +28,9 @@ public interface IUnitOfWork
     /// <summary>Per-file log ingestion bookmarks.</summary>
     ILogIngestionStateRepository IngestionStates { get; }
 
+    /// <summary>Completion times of scheduled jobs.</summary>
+    IJobStateRepository JobStates { get; }
+
     /// <summary>Persists every staged change in one transaction. Returns rows affected.</summary>
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

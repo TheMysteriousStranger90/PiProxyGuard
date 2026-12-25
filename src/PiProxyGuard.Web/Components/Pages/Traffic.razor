@@ -94,22 +94,24 @@
     }
     else
     {
-        <table class="data-table">
-            <thead><tr><th>#</th><th>Host</th><th class="num">Requests</th><th class="num">Data</th></tr></thead>
-            <tbody>
-                @{ var rank = 0; }
-                @foreach (var host in _hosts)
-                {
-                    rank++;
-                    <tr>
-                        <td class="muted">@rank</td>
-                        <td class="ellipsis">@host.Host</td>
-                        <td class="num">@Format.Number(host.Requests)</td>
-                        <td class="num">@Format.Bytes(host.Bytes)</td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+        <div class="table-scroll">
+            <table class="data-table">
+                <thead><tr><th>#</th><th>Host</th><th class="num">Requests</th><th class="num">Data</th></tr></thead>
+                <tbody>
+                    @{ var rank = 0; }
+                    @foreach (var host in _hosts)
+                    {
+                        rank++;
+                        <tr>
+                            <td class="muted">@rank</td>
+                            <td class="ellipsis">@host.Host</td>
+                            <td class="num">@Format.Number(host.Requests)</td>
+                            <td class="num">@Format.Bytes(host.Bytes)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     }
 </section>
 

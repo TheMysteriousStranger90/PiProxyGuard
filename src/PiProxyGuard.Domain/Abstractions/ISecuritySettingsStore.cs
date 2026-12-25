@@ -13,6 +13,7 @@ public sealed record SecuritySettingsSnapshot(
     string? GeoIpAsnDatabasePath,
     // Threat intelligence
     bool UrlhausEnabled,
+    string? UrlhausAuthKey,
     string? VirusTotalApiKey,
     string? AbuseIpDbApiKey,
     int AbuseIpDbScoreThreshold,
@@ -31,6 +32,9 @@ public sealed record SecuritySettingsSnapshot(
     bool ScanAutoBlock,
     int ScanAutoBlockTtlHours)
 {
+    /// <summary>True when URLhaus is switched on and has its Auth-Key.</summary>
+    public bool UrlhausConfigured => UrlhausEnabled && !string.IsNullOrWhiteSpace(UrlhausAuthKey);
+
     /// <summary>True when a VirusTotal API key is configured.</summary>
     public bool VirusTotalConfigured => !string.IsNullOrWhiteSpace(VirusTotalApiKey);
 

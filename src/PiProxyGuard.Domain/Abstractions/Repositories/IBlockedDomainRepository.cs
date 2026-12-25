@@ -18,16 +18,39 @@ public interface IBlockedDomainRepository : IRepository<BlockedDomain>
     /// <summary>All active domain names, ordered — the source for the Squid ACL file.</summary>
     Task<IReadOnlyList<string>> GetActiveDomainNamesAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Existing feed entries keyed by domain (for incremental feed sync).</summary>
-    Task<IReadOnlyDictionary<string, BlockedDomain>> GetFeedEntriesAsync(CancellationToken cancellationToken = default);
-
-    /// <summary>Domains owned by manual/auto entries — they take precedence over feeds.</summary>
-    Task<IReadOnlyList<string>> GetNonFeedDomainNamesAsync(CancellationToken cancellationToken = default);
+    /// <summary>Domain names of the entries that came from feeds (for incremental feed sync).</summary>
+    Task<IReadOnlyList<string>> GetFeedDomainNamesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Auto-blocks (<see cref="BlockSource.Auto"/>) whose <see cref="BlockedDomain.ExpiresAtUtc"/>
-    /// is on or before <paramref name="nowUtc"/> — the temporary blocks that should be released.
+    /// Adds feed entries, skipping domains that are already listed, so manual and
+    /// auto entries keep precedence. Writes immediately in short batches instead of
+    /// staging: a feed holds ~90k domains, too many to track on a Pi, and one long
+    /// write would block the other process.
     /// </summary>
-    Task<IReadOnlyList<BlockedDomain>> GetExpiredAutoBlocksAsync(
+    Task AddFeedDomainsAsync(
+        IReadOnlyCollection<string> domains, DateTime createdAtUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Removes the feed entries of the given domains; manual and auto entries are left
+    /// alone. Writes immediately in short batches, like <see cref="AddFeedDomainsAsync"/>.
+    /// </summary>
+    Task RemoveFeedDomainsAsync(IReadOnlyCollection<string> domains, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Manual and automatic blocks whose <see cref="BlockedDomain.ExpiresAtUtc"/> is on or
+    /// before <paramref name="nowUtc"/> — the temporary blocks that should be released.
+    /// </summary>
+    Task<IReadOnlyList<BlockedDomain>> GetExpiredBlocksAsync(
         DateTime nowUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Which of the given names are active block entries (exact match). Lets callers test
+    /// a few hosts without loading the whole blocklist.
+    /// </summary>
+    Task<IReadOnlySet<string>> FindActiveDomainNamesAsync(
+        IReadOnlyCollection<string> domains, CancellationToken cancellationToken = default);
+
+    /// <summary>Which of the given names are listed at all, active or not.</summary>
+    Task<IReadOnlySet<string>> FindDomainNamesAsync(
+        IReadOnlyCollection<string> domains, CancellationToken cancellationToken = default);
 }

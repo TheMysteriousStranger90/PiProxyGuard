@@ -8,23 +8,19 @@
 #
 # What it does (idempotent — safe to re-run):
 #   1. installs Squid (and jq) via apt
-#   2. lays down a working /etc/squid/squid.conf (backs up any existing one)
-#   3. creates the 'piproxyguard' service user + data dir + ACL file
-#   4. copies the api/ and worker/ binaries to /opt/piproxyguard
-#   5. lets the worker reload Squid without a password (sudoers)
-#   6. installs + starts the systemd units (worker + api)
+#   2. copies the api/ and worker/ binaries to /opt/piproxyguard
+#   3. runs deploy/configure.sh: service user, data dir, ACL files, a working
+#      squid.conf (backs up any existing one), the sudo rule for reloading Squid
+#      and /etc/piproxyguard/appsettings.local.json for your own settings
+#   4. installs + starts the systemd units (worker + api)
 #
 # No .NET runtime is required — the binaries are self-contained.
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
 # ----------------------------- settings ------------------------------------
-APP_USER="piproxyguard"
 INSTALL_DIR="/opt/piproxyguard"
-DATA_DIR="/var/lib/piproxyguard"
-SQUID_CONF="/etc/squid/squid.conf"
-ACL_FILE="/etc/squid/blocked_domains.acl"
-SQUID_LOG="/var/log/squid/access.log"
+CONF_DIR="/etc/piproxyguard"
 
 # ------------------------- locate release root -----------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -44,79 +40,28 @@ command -v apt-get >/dev/null 2>&1 || die "apt-get not found. This installer tar
 log "Installing Squid + jq ..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
-apt-get install -y squid jq
+apt-get install -y squid jq sudo openssl ca-certificates
 
-SQUID_BIN="$(command -v squid || echo /usr/sbin/squid)"
-
-# ------------------------- 2. service user ---------------------------------
-if id "$APP_USER" >/dev/null 2>&1; then
-    log "User '$APP_USER' already exists"
-else
-    log "Creating service user '$APP_USER'"
-    useradd -r -s /usr/sbin/nologin "$APP_USER"
-fi
-if getent group proxy >/dev/null 2>&1; then
-    usermod -aG proxy "$APP_USER"   # so the worker can read Squid's access.log
-fi
-
-# ----------------------- 3. copy binaries ----------------------------------
+# ----------------------- 2. copy binaries ----------------------------------
 log "Installing binaries to $INSTALL_DIR"
+# A running program cannot be overwritten ("Text file busy").
+systemctl stop piproxyguard-api piproxyguard-worker 2>/dev/null || true
+if [ ! -f "$CONF_DIR/appsettings.local.json" ] && [ -f "$INSTALL_DIR/api/appsettings.json" ] \
+   && [ -f "$INSTALL_DIR/worker/appsettings.json" ]; then
+    # Up to 2.0.0 user changes lived in the files that are replaced below.
+    install -d -m 0700 "$CONF_DIR/pre-upgrade"
+    cp "$INSTALL_DIR/api/appsettings.json"    "$CONF_DIR/pre-upgrade/api.json"
+    cp "$INSTALL_DIR/worker/appsettings.json" "$CONF_DIR/pre-upgrade/worker.json"
+fi
 mkdir -p "$INSTALL_DIR/api" "$INSTALL_DIR/worker"
 cp -a "$ROOT/api/."    "$INSTALL_DIR/api/"
 cp -a "$ROOT/worker/." "$INSTALL_DIR/worker/"
-chmod +x "$INSTALL_DIR/api/PiProxyGuard.Api" "$INSTALL_DIR/worker/PiProxyGuard.Worker"
 
-# ------------------------ 4. data dir + acl --------------------------------
-mkdir -p "$DATA_DIR" "$(dirname "$SQUID_LOG")"
-touch "$ACL_FILE"
-chmod 644 "$ACL_FILE"
-chown -R "$APP_USER":"$APP_USER" "$DATA_DIR" "$INSTALL_DIR"
-chown "$APP_USER":"$APP_USER" "$ACL_FILE"
+# ----------------- 3. user, ACLs, squid.conf, settings ---------------------
+log "Configuring the service user, Squid and the settings"
+sh "$SCRIPT_DIR/configure.sh" "$SCRIPT_DIR"
 
-# ------------------------- 5. squid.conf -----------------------------------
-if grep -q "blocked_domains.acl" "$SQUID_CONF" 2>/dev/null; then
-    log "Squid already configured for PiProxyGuard — leaving $SQUID_CONF unchanged"
-else
-    if [ -f "$SQUID_CONF" ]; then
-        backup="${SQUID_CONF}.bak.$(date +%Y%m%d%H%M%S)"
-        cp -a "$SQUID_CONF" "$backup"
-        warn "Existing squid.conf backed up to $backup"
-    fi
-    cp "$ROOT/deploy/squid.conf.sample" "$SQUID_CONF"
-    log "Installed PiProxyGuard squid.conf"
-fi
-
-# --------------- 6. let the worker reload squid (sudoers) -------------------
-echo "$APP_USER ALL=(root) NOPASSWD: $SQUID_BIN -k reconfigure" > /etc/sudoers.d/piproxyguard
-chmod 440 /etc/sudoers.d/piproxyguard
-
-# --------------- 7. point BOTH services at sudo reload ---------------------
-# The API hosts the dashboard in-process: manual block/allow changes there also
-# rewrite the ACL and must be able to reconfigure squid. Patching only the
-# worker leaves manual blocks broken (reload fails -> ACL rolled back).
-WORKER_CFG="$INSTALL_DIR/worker/appsettings.json"
-if [ -f "$WORKER_CFG" ]; then
-    tmp="$(mktemp)"
-    jq --arg rc "sudo $SQUID_BIN -k reconfigure" \
-       '.Blocklist.ReloadCommand = $rc
-        | .AccessLog.Path = "/var/log/squid/access.log"
-        | .ConnectionStrings.Default = "Data Source=/var/lib/piproxyguard/piproxyguard.db"' \
-       "$WORKER_CFG" > "$tmp" && mv "$tmp" "$WORKER_CFG"
-    chown "$APP_USER":"$APP_USER" "$WORKER_CFG"
-    log "Patched worker appsettings.json (ReloadCommand / AccessLog / DB path)"
-fi
-
-API_CFG="$INSTALL_DIR/api/appsettings.json"
-if [ -f "$API_CFG" ]; then
-    tmp="$(mktemp)"
-    jq --arg rc "sudo $SQUID_BIN -k reconfigure" \
-       '.Blocklist.ReloadCommand = $rc' \
-       "$API_CFG" > "$tmp" && mv "$tmp" "$API_CFG"
-    chown "$APP_USER":"$APP_USER" "$API_CFG"
-    log "Patched api appsettings.json (ReloadCommand)"
-fi
-
-# ------------------------- 8. systemd units --------------------------------
+# ------------------------- 4. systemd units --------------------------------
 log "Installing + starting systemd units"
 cp "$ROOT/deploy/piproxyguard-api.service"    /etc/systemd/system/
 cp "$ROOT/deploy/piproxyguard-worker.service" /etc/systemd/system/
@@ -125,7 +70,7 @@ systemctl enable squid >/dev/null 2>&1 || true
 systemctl restart squid
 systemctl enable --now piproxyguard-worker piproxyguard-api
 
-# ----------------------------- 9. summary ----------------------------------
+# ----------------------------- 5. summary ----------------------------------
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 IP="${IP:-<pi-ip>}"
 echo
@@ -135,6 +80,7 @@ echo "  Dashboard : http://$IP:5080/"
 echo "  Swagger   : http://$IP:5080/swagger"
 echo "  Proxy     : $IP:3128    <- set this as the HTTP/HTTPS proxy on your devices"
 echo
+echo "  Settings: /etc/piproxyguard/appsettings.local.json (kept on upgrades)"
 echo "  Status : systemctl status piproxyguard-worker piproxyguard-api"
 echo "  Logs   : journalctl -u piproxyguard-worker -f"
 echo

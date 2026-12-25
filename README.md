@@ -1,11 +1,11 @@
 # PiProxyGuard
 
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![.NET](https://img.shields.io/badge/.NET-9.0-purple)
+![.NET](https://img.shields.io/badge/.NET-10.0-purple)
 ![Platform](https://img.shields.io/badge/platform-linux--arm64-lightgrey)
 ![Status](https://img.shields.io/badge/status-work%20in%20progress-orange)
 
-Home proxy statistics and protection for a Raspberry Pi, built with **.NET 9**.
+Home proxy statistics and protection for a Raspberry Pi, built with **.NET 10**.
 
 > ⚠️ This project is still under active development. Expect breaking changes between releases.
 
@@ -85,19 +85,20 @@ PiProxyGuard does everything around it:
 | `PiProxyGuard.Worker` | `BackgroundService` host: ingestion, blocklist updates, detection, scheduled reports, threat-intel scanning |
 | `PiProxyGuard.Api` | ASP.NET Core Web API + Swagger, optional API key |
 | `PiProxyGuard.Web` | Blazor Server dashboard |
-| `PiProxyGuard.Tests` | xUnit tests for parser, tailer, feeds, detector and the stats repository |
+| `PiProxyGuard.Tests` | xUnit tests: services over a real SQLite database, and API integration tests |
 
-Worker and API are separate systemd services sharing one SQLite file (`Cache=Shared`;
+Worker and API are separate systemd services sharing one SQLite file (WAL mode;
 both apply migrations on startup, so start order does not matter).
 
 ---
 
 ## Prerequisites
 
-- Raspberry Pi with **64-bit OS** (Raspberry Pi OS Bookworm arm64 recommended), or any Linux host
+- Raspberry Pi with **64-bit OS** (Raspberry Pi OS Bookworm or Trixie, arm64), or any Linux host
 - **Squid** proxy installed and running
-- **.NET 9 runtime** — **not required** for the pre-built binaries (self-contained)
+- **.NET 10 runtime** — **not required** for the pre-built binaries (self-contained)
 - For **GeoIP** country statistics: free [MaxMind GeoLite2](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) account + `GeoLite2-Country.mmdb` (and optionally `GeoLite2-ASN.mmdb`)
+- For **URLhaus** threat-intel: free Auth-Key from [auth.abuse.ch](https://auth.abuse.ch/) (without it URLhaus stays inactive)
 - For **VirusTotal** threat-intel: free API key from [virustotal.com](https://www.virustotal.com/gui/my-apikey) (4 req/min, 500 req/day on the free tier)
 - For **AbuseIPDB** threat-intel: free API key from [abuseipdb.com](https://www.abuseipdb.com/account/api)
 
@@ -121,15 +122,16 @@ both apply migrations on startup, so start order does not matter).
 | `GET /api/alerts?onlyUnacknowledged=true` | Suspicious-activity alerts |
 | `POST /api/alerts/{id}/acknowledge` | Close an alert |
 | `GET /api/blocklist?source=Manual&search=ads` | Browse the blocklist |
-| `POST /api/blocklist` `{ "domain": "ads.example.com", "reason": "...", "expiresInHours": 24 }` | Block a domain (ACL rewritten immediately); optional TTL |
+| `POST /api/blocklist` `{ "domain": "ads.example.com", "reason": "...", "expiresInHours": 24 }` | Block a domain (ACL rewritten immediately); optional TTL, released within 5 minutes after it expires |
 | `DELETE /api/blocklist/{id}` | Unblock |
 | `POST /api/blocklist/refresh` | Re-download all feeds now |
 | `GET/POST/DELETE /api/allowlist` | Manage the allowlist — domains that must never be blocked |
+| `GET/POST/DELETE /api/tunnel` | Manage the domains sent through the [upstream tunnel](#upstream-tunnel-route-selected-domains-through-a-parent-proxy) |
 | `GET /api/stats/categories` | Traffic grouped by category (ads, tracking, social, streaming, CDN, malware) |
-| `GET /api/threat-intel/check?domain=` | Look a domain up against all enabled threat-intel providers |
+| `GET /api/threat-intel/check?domain=` | Look a domain up against all enabled threat-intel providers; `status` is `Clean`, `Malicious` or `Unknown` (nobody could check it) |
 | `GET /api/diagnostics` | Self-diagnostics (db, ingestion, blocklist, ACL); 503 when unhealthy |
 | `GET /api/reports/digest?period=day\|week\|month` | Human-readable traffic + security digest |
-| `GET /api/backup/export` · `POST /api/backup/import` | Export / restore manual rules + allowlist as JSON |
+| `GET /api/backup/export` · `POST /api/backup/import` | Export / restore manual rules, allowlist and tunneled domains as JSON; unusable entries are skipped |
 | `GET/PUT /api/notifications/settings` | Read / update Telegram + e-mail settings (secrets are write-only) |
 | `POST /api/notifications/test` `{ "channel": "Telegram" }` | Send a test message |
 | `GET/PUT /api/security/settings` | Read / update GeoIP paths, threat-intel keys, digest schedule, background-scan settings (API keys write-only) |
@@ -138,6 +140,13 @@ both apply migrations on startup, so start order does not matter).
 
 Swagger UI: `http://<pi>:5080/swagger`. All settings are also editable from the dashboard
 **Settings** page at `http://<pi>:5080/settings` — changes take effect within seconds, no restart required.
+
+Edits to the blocklist, allowlist and tunnel (including `refresh` and `import`) answer `502` when the
+change was saved but Squid could not be updated. The proxy keeps running on the previous list, the
+Worker retries automatically, and `journalctl` shows the reason.
+
+Errors have the form `{ "error": "..." }`. All times are UTC and end with `Z`; a time you send without a
+zone is taken as UTC.
 
 Hardening for `/api` (all optional, off by default):
 
@@ -157,14 +166,19 @@ Hardening for `/api` (all optional, off by default):
   "ReloadCommand": "squid -k reconfigure",
   "Feeds": [
     { "Url": "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts", "Format": "hosts" },
-    { "Url": "https://urlhaus.abuse.ch/downloads/hostfile/", "Format": "hosts" },
+    { "Url": "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-hosts.txt", "Format": "hosts" },
     // HTML feeds are parsed with AngleSharp using a CSS selector:
     { "Url": "https://example.com/threats.html", "Format": "html", "CssSelector": "table#threats td.domain" }
   ]
 },
 "Detection": {
   "IntervalMinutes": 5, "WindowMinutes": 5,
-  "MaxRequestsPerWindow": 600, "MaxBytesPerWindow": 524288000, "MaxDeniedPerWindow": 20
+  "MaxRequestsPerWindow": 600, "MaxBytesPerWindow": 524288000, "MaxDeniedPerWindow": 20,
+  // Different limits per device or network; the first match wins:
+  "ClientProfiles": [
+    { "Match": "192.168.1.50", "Name": "kids-tablet", "Strictness": 0.5 },
+    { "Match": "192.168.9.0/24", "Name": "guest-vlan", "MaxRequestsPerWindow": 200 }
+  ]
 },
 "Api": {
   "ApiKey": "",                 // empty = open on the LAN; set to require X-Api-Key
@@ -173,11 +187,22 @@ Hardening for `/api` (all optional, off by default):
 }
 ```
 
+**Blocklist feeds.** If any feed cannot be read, existing feed entries stay blocked and new ones are
+still added; removals wait until every feed answers again. The `malware-filter` feed is a key-less
+mirror of URLhaus, because abuse.ch now requires a personal Auth-Key for direct downloads.
+
+To switch a feed off through an environment variable, blank its URL (`Blocklist__Feeds__1__Url=`). Intervals
+and batch sizes are checked on startup: an impossible value stops the service with a message that names it.
+
 **Notifications.** Telegram and e-mail (SMTP) alerts are configured at runtime from the
 dashboard **Settings** page and stored in the database — no `appsettings` edit, no restart.
 The `Notifications` section of `appsettings` is still honoured as a seed/fallback.
 
-**Security & integrations.** GeoIP database paths, VirusTotal / AbuseIPDB API keys and
+The daily digest goes out once per local day during the chosen hour. If no channel accepts it, the Worker
+retries every 10 minutes until the hour is over. E-mail needs STARTTLS or a plain connection (usually port
+587); implicit TLS on port 465 is not supported.
+
+**Security & integrations.** GeoIP database paths, URLhaus / VirusTotal / AbuseIPDB keys and
 score thresholds, the daily-digest schedule and every background-scan parameter are stored
 in the database and edited from the **Settings** page (or `GET`/`PUT /api/security/settings`).
 Changes propagate to both the API and the Worker within seconds — no restart.
@@ -191,8 +216,13 @@ volumes (database + Squid config/logs):
 
 ```bash
 docker compose up -d --build
-# API + Swagger + /metrics on :5080, proxy on :3128
+# dashboard + API + Swagger + /metrics on :5080, proxy on :3128
 ```
+
+Squid runs in its own container and watches the lists in the shared volume, so blocking or
+tunneling a domain takes effect within a few seconds. `docker logs piproxyguard-squid` shows
+each reload, and the reason if Squid rejects a changed configuration. The same container rotates
+Squid's logs at 20 MB and keeps two older files (`LOG_MAX_MB` in its environment changes the limit).
 
 Images build for both `linux/amd64` and `linux/arm64` (Raspberry Pi). To build
 a single image directly:
@@ -222,6 +252,21 @@ apt pulls in Squid automatically, and the package's post-install script writes t
 config, creates the `piproxyguard` service user, installs the systemd units and starts the
 API + Worker for you. Nothing else to run. Open `http://<pi>:5080/` and point your devices
 at `<pi>:3128`. Remove with `sudo apt remove piproxyguard` (purge with `sudo apt purge piproxyguard`).
+
+**Your own settings** belong in `/etc/piproxyguard/appsettings.local.json`, not in `/opt/piproxyguard`: the
+files there are replaced on every upgrade. The local file is read by both services, needs only the values
+you change, and allows `//` comments:
+
+```jsonc
+{
+  "Api": { "ApiKey": "choose-a-long-key" },
+  "AccessLog": { "RetentionDays": 30 }
+}
+```
+
+Apply it with `sudo systemctl restart piproxyguard-api piproxyguard-worker`. When you upgrade from 2.0.0 or
+older, values you had changed in `/opt/piproxyguard/*/appsettings.json` are moved there automatically; the
+old files are kept in `/etc/piproxyguard/pre-upgrade/`.
 
 ### Quick install from the tarball (script)
 
@@ -255,12 +300,26 @@ Open `http://<pi>:5080/` and point your devices' HTTP/HTTPS proxy at `<pi>:3128`
    sudo usermod -aG proxy piproxyguard
    sudo mkdir -p /var/lib/piproxyguard
    sudo chown piproxyguard /var/lib/piproxyguard
-   sudo touch /etc/squid/blocked_domains.acl
-   sudo chown piproxyguard /etc/squid/blocked_domains.acl
+   sudo touch /etc/squid/blocked_domains.acl /etc/squid/tunnel_domains.acl
+   sudo chown piproxyguard /etc/squid/blocked_domains.acl /etc/squid/tunnel_domains.acl
    echo 'piproxyguard ALL=(root) NOPASSWD: /usr/sbin/squid -k reconfigure' | sudo tee /etc/sudoers.d/piproxyguard
    ```
 
-   Then set `"ReloadCommand": "sudo /usr/sbin/squid -k reconfigure"` in **both** the Worker's **and** the API's `appsettings.json`.
+   Then create `/etc/piproxyguard/appsettings.local.json` (read by both services):
+
+   ```json
+   {
+     "Blocklist": { "ReloadCommand": "sudo /usr/sbin/squid -k reconfigure" },
+     "Tunnel": { "ReloadCommand": "sudo /usr/sbin/squid -k reconfigure" }
+   }
+   ```
+
+   If you add an API key there, keep it readable only for the service:
+
+   ```bash
+   sudo chown root:piproxyguard /etc/piproxyguard/appsettings.local.json
+   sudo chmod 640 /etc/piproxyguard/appsettings.local.json
+   ```
 
 4. **Install the systemd units**:
 
@@ -294,7 +353,8 @@ the Pi — set your router's DHCP gateway to the Pi's IP. Disable any time with
 See **[`deploy/transparent/README.md`](deploy/transparent/README.md)** for the full guide.
 
 > **Note:** with no decryption, a blocked **HTTPS** site gets a *connection reset* rather than
-> a friendly 403 page. DoH/DoT and ECH can hide the SNI and bypass SNI-based blocking.
+> a friendly 403 page. Let devices and the Pi use the **same DNS server**, or Squid may refuse
+> allowed HTTPS sites. DoH/DoT and ECH can hide the SNI and bypass SNI-based blocking.
 
 ---
 
@@ -308,10 +368,12 @@ Manage the list from the dashboard's **Upstream tunnel** page (or `GET/POST/DELE
 Wire the parent proxy into `squid.conf` once:
 
 ```bash
-cd deploy/upstream-tunnel
-sudo ./setup-upstream.sh enable <host> <port>     # e.g. 10.8.0.1 8888
-sudo ./setup-upstream.sh disable                  # all domains go direct again
+sudo piproxyguard-upstream enable <host> <port>   # e.g. 10.8.0.1 8888
+sudo piproxyguard-upstream disable                # all domains go direct again
 ```
+
+The command comes with the `.deb`; otherwise run `deploy/upstream-tunnel/setup-upstream.sh` with the same
+arguments.
 
 See **[`deploy/upstream-tunnel/README.md`](deploy/upstream-tunnel/README.md)** for the full guide.
 
@@ -348,9 +410,16 @@ Point your devices' HTTP/HTTPS proxy at `<pi>:3128`.
 ## Running locally (development)
 
 ```bash
-dotnet test                                       # 81 unit tests
+dotnet test                                       # unit and API integration tests
 cd src/PiProxyGuard.Worker && dotnet run          # uses sample-logs/access.log, local sqlite + acl file
 cd src/PiProxyGuard.Api    && dotnet run          # http://localhost:5080/swagger
+```
+
+The `.deb` is tested in an arm64 Debian container with systemd and a real Squid (needs only Docker):
+
+```bash
+scripts/e2e-deb.sh                                            # build + fresh install, Debian 13
+BASE=bookworm FROM=./piproxyguard_2.0.0_arm64.deb scripts/e2e-deb.sh   # upgrade, Debian 12
 ```
 
 `appsettings.Development.json` in both projects points at local files, so nothing touches `/etc` or `/var` on a dev machine.
@@ -359,10 +428,10 @@ cd src/PiProxyGuard.Api    && dotnet run          # http://localhost:5080/swagge
 
 ## Repository conventions
 
-- `Directory.Build.props` — net9.0, nullable, analyzers (`latest-recommended`), **TreatWarningsAsErrors** for every project
+- `Directory.Build.props` — net10.0, nullable, analyzers (`latest-recommended`), **TreatWarningsAsErrors** for every project
 - `Directory.Packages.props` — Central Package Management (all package versions in one place)
 - `.editorconfig` / `.gitattributes` / `nuget.config` — consistent style, line endings and a locked nuget.org source
-- `.github/workflows/ci.yml` — build + tests on every push/PR
+- `.github/workflows/ci.yml` — build + tests on every push and pull request to `master`
 - `.github/workflows/release.yml` — pushing a tag like `v1.0.0` builds, tests, publishes self-contained **linux-arm64** binaries and attaches them to a GitHub Release
 
 ---
@@ -371,7 +440,7 @@ cd src/PiProxyGuard.Api    && dotnet run          # http://localhost:5080/swagge
 
 - The parser is pluggable (`IProxyLogParser`) — add a `ThreeProxyLogParser` if you switch from Squid to 3proxy.
 - Every column the parser captures is surfaced: `Method`, `ContentType`, `ResultCode` and `ElapsedMs` drive the `/methods`, `/content-types`, `/result-codes` and `/performance` endpoints.
-- SQLite WAL + shared cache handles the two processes fine at home-network scale (tens of requests/second).
+- SQLite in WAL mode handles the two processes fine at home-network scale (tens of requests/second).
 - Pair the Pi with WireGuard for remote access; the API then stays LAN-only.
 
 ---

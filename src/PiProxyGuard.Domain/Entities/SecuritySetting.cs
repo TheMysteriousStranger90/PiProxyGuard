@@ -29,6 +29,9 @@ public class SecuritySetting
     /// <summary>Whether the free, key-less URLhaus host lookup is enabled.</summary>
     public bool UrlhausEnabled { get; set; } = true;
 
+    /// <summary>Personal abuse.ch Auth-Key; URLhaus stays inactive without it.</summary>
+    public string? UrlhausAuthKey { get; set; }
+
     /// <summary>VirusTotal v3 API key. When set, the VirusTotal domain lookup is enabled.</summary>
     public string? VirusTotalApiKey { get; set; }
 

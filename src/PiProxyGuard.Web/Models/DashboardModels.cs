@@ -106,6 +106,8 @@ public sealed record SecuritySettingsViewModel(
     string? GeoIpAsnDatabasePath,
     bool GeoIpActive,
     bool UrlhausEnabled,
+    bool UrlhausHasKey,
+    string? UrlhausKeyPreview,
     bool VirusTotalHasKey,
     string? VirusTotalKeyPreview,
     bool AbuseIpDbHasKey,
@@ -124,7 +126,8 @@ public sealed record SecuritySettingsViewModel(
 
 /// <summary>
 /// The editable security settings posted from the Settings page. A null or empty
-/// API key (<see cref="VirusTotalApiKey"/> / <see cref="AbuseIpDbApiKey"/>) means
+/// API key (<see cref="UrlhausAuthKey"/>, <see cref="VirusTotalApiKey"/>,
+/// <see cref="AbuseIpDbApiKey"/>) means
 /// "keep the stored value", so the user never has to re-type it.
 /// </summary>
 public sealed record SecuritySettingsInput
@@ -133,6 +136,7 @@ public sealed record SecuritySettingsInput
     public string? GeoIpAsnDatabasePath { get; init; }
 
     public bool UrlhausEnabled { get; init; } = true;
+    public string? UrlhausAuthKey { get; init; }
     public string? VirusTotalApiKey { get; init; }
     public string? AbuseIpDbApiKey { get; init; }
     public int AbuseIpDbScoreThreshold { get; init; } = 50;

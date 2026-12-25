@@ -5,7 +5,7 @@
 *.cs     text eol=crlf diff=csharp
 *.vb     text eol=crlf
 *.csproj text eol=crlf
-*.sln    text eol=crlf
+*.slnx   text eol=crlf
 *.props  text eol=crlf
 *.targets text eol=crlf
 *.config text eol=crlf
@@ -30,6 +30,12 @@ deploy/debian/prerm    text eol=lf
 deploy/debian/postrm   text eol=lf
 deploy/debian/preinst  text eol=lf
 deploy/debian/config   text eol=lf
+
+# Everything else that ends up on the Pi
+deploy/defaults-2.0.0/*.json  text eol=lf
+deploy/debian/control.template text eol=lf
+deploy/*.service               text eol=lf
+deploy/*.sample                text eol=lf
 
 # Binary files
 *.png    binary
