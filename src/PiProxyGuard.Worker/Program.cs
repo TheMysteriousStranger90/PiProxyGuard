@@ -1,9 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using PiProxyGuard.Infrastructure;
+using PiProxyGuard.Infrastructure.Options;
 using PiProxyGuard.Infrastructure.Persistence;
 using PiProxyGuard.Worker.Services;
 
 var builder = Host.CreateApplicationBuilder(args);
+builder.Configuration.AddPiProxyGuardLocalSettings();
 
 builder.Services.AddPiProxyGuardInfrastructure(builder.Configuration);
 

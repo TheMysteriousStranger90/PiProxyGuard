@@ -35,7 +35,7 @@ need_root() { [ "$(id -u)" -eq 0 ] || { warn "run as root (sudo)"; exit 1; }; }
 
 detect_ifaces() {
   local def
-  def="$(ip route show default 2>/dev/null | awk '/default/ {print $5; exit}')"
+  def="$(ip route show default 2>/dev/null | awk '/default/ {print $5; exit}' || true)"
   LAN_IF="${LAN_IF:-${def:-eth0}}"
   WAN_IF="${WAN_IF:-${def:-eth0}}"
 }
@@ -103,8 +103,9 @@ add_squid_block() {
 
 flush_iptables() {
   command -v iptables >/dev/null 2>&1 || return 0
-  # delete every rule we tagged, in any nat chain
-  iptables-save -t nat 2>/dev/null | grep -- "--comment ${TAG}" | sed 's/^-A/-D/' | while read -r rule; do
+  # delete every rule we tagged, in any nat chain; there may be none (e.g. they were not
+  # restored after a reboot), and that must not stop "disable" half-way
+  { iptables-save -t nat 2>/dev/null | grep -- "--comment ${TAG}" || true; } | sed 's/^-A/-D/' | while read -r rule; do
     # shellcheck disable=SC2086
     iptables -t nat $rule 2>/dev/null || true
   done
@@ -176,6 +177,10 @@ cmd_enable() {
 
 cmd_disable() {
   need_root
+  # keep the interfaces chosen at "enable" on record
+  LAN_IF="${LAN_IF:-$(sed -n 's/^LAN_IF=//p' "$CONF" 2>/dev/null || true)}"
+  WAN_IF="${WAN_IF:-$(sed -n 's/^WAN_IF=//p' "$CONF" 2>/dev/null || true)}"
+  detect_ifaces
   log "disabling transparent mode"
   flush_iptables
   persist_iptables

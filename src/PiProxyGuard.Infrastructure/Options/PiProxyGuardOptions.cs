@@ -170,6 +170,12 @@ public class ApiOptions
     public int RateLimitPerMinute { get; set; }
 
     /// <summary>
+    /// Directory for the keys that protect dashboard form tokens. Without one they live in
+    /// memory (the service user has no home directory) and open pages break on a restart.
+    /// </summary>
+    public string? DataProtectionKeysPath { get; set; }
+
+    /// <summary>
     /// When true, enables HSTS and redirects HTTP to HTTPS. Requires an HTTPS
     /// Kestrel endpoint/certificate to be configured. Off by default.
     /// </summary>

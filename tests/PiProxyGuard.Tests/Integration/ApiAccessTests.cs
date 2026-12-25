@@ -91,6 +91,19 @@ public sealed class ApiAccessTests : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);
     }
 
+    [Fact]
+    public async Task Form_token_keys_are_stored_in_the_configured_directory()
+    {
+        var keys = Path.Combine(Path.GetDirectoryName(_factory.DatabasePath)!, "keys");
+        using var factory = WithSetting("Api:DataProtectionKeysPath", keys);
+        using var client = factory.CreateClient();
+
+        using var page = await client.GetAsync("/");
+
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Single(Directory.GetFiles(keys, "key-*.xml"));
+    }
+
     private WebApplicationFactory<Program> WithSetting(string key, string value) =>
         _factory.WithWebHostBuilder(builder => builder.UseSetting(key, value));
 }

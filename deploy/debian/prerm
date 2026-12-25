@@ -8,17 +8,19 @@ case "$1" in
     ;;
 esac
 
-# On a real removal (not an upgrade), tear down any transparent-mode network
-# changes so we don't leave dangling iptables rules / forwarding behind.
-if [ "$1" = "remove" ] && [ -x /usr/lib/piproxyguard/transparent-setup.sh ]; then
-    sh /usr/lib/piproxyguard/transparent-setup.sh disable 2>/dev/null || true
-fi
+# On a real removal (not an upgrade) undo the network changes, but only those that were
+# made: disabling also rewrites the saved firewall rules and restarts Squid.
+# The engines are bash scripts, so run them directly; "sh" is dash on Debian.
+if [ "$1" = "remove" ]; then
+    if grep -q '^TRANSPARENT_ENABLED=1' /etc/piproxyguard/transparent.conf 2>/dev/null; then
+        /usr/lib/piproxyguard/transparent-setup.sh disable || true
+    fi
 
-# Likewise strip the upstream-tunnel cache_peer block from squid.conf on removal,
-# so we don't leave a never_direct peer pointing at a now-irrelevant parent proxy
-# (the tunnel_domains.acl list is kept by 'disable').
-if [ "$1" = "remove" ] && [ -x /usr/lib/piproxyguard/upstream-setup.sh ]; then
-    sh /usr/lib/piproxyguard/upstream-setup.sh disable 2>/dev/null || true
+    # Do not leave a never_direct peer pointing at a now-irrelevant parent proxy
+    # (the tunnel_domains.acl list is kept).
+    if grep -q 'piproxyguard-upstream-tunnel' /etc/squid/squid.conf 2>/dev/null; then
+        /usr/lib/piproxyguard/upstream-setup.sh disable || true
+    fi
 fi
 
 exit 0

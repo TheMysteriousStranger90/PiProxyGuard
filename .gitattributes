@@ -31,6 +31,12 @@ deploy/debian/postrm   text eol=lf
 deploy/debian/preinst  text eol=lf
 deploy/debian/config   text eol=lf
 
+# Everything else that ends up on the Pi
+deploy/defaults-2.0.0/*.json  text eol=lf
+deploy/debian/control.template text eol=lf
+deploy/*.service               text eol=lf
+deploy/*.sample                text eol=lf
+
 # Binary files
 *.png    binary
 *.jpg    binary

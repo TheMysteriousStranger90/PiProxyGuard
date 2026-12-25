@@ -172,7 +172,12 @@ Hardening for `/api` (all optional, off by default):
 },
 "Detection": {
   "IntervalMinutes": 5, "WindowMinutes": 5,
-  "MaxRequestsPerWindow": 600, "MaxBytesPerWindow": 524288000, "MaxDeniedPerWindow": 20
+  "MaxRequestsPerWindow": 600, "MaxBytesPerWindow": 524288000, "MaxDeniedPerWindow": 20,
+  // Different limits per device or network; the first match wins:
+  "ClientProfiles": [
+    { "Match": "192.168.1.50", "Name": "kids-tablet", "Strictness": 0.5 },
+    { "Match": "192.168.9.0/24", "Name": "guest-vlan", "MaxRequestsPerWindow": 200 }
+  ]
 },
 "Api": {
   "ApiKey": "",                 // empty = open on the LAN; set to require X-Api-Key
@@ -242,6 +247,21 @@ config, creates the `piproxyguard` service user, installs the systemd units and 
 API + Worker for you. Nothing else to run. Open `http://<pi>:5080/` and point your devices
 at `<pi>:3128`. Remove with `sudo apt remove piproxyguard` (purge with `sudo apt purge piproxyguard`).
 
+**Your own settings** belong in `/etc/piproxyguard/appsettings.local.json`, not in `/opt/piproxyguard`: the
+files there are replaced on every upgrade. The local file is read by both services, needs only the values
+you change, and allows `//` comments:
+
+```jsonc
+{
+  "Api": { "ApiKey": "choose-a-long-key" },
+  "AccessLog": { "RetentionDays": 30 }
+}
+```
+
+Apply it with `sudo systemctl restart piproxyguard-api piproxyguard-worker`. When you upgrade from 2.0.0 or
+older, values you had changed in `/opt/piproxyguard/*/appsettings.json` are moved there automatically; the
+old files are kept in `/etc/piproxyguard/pre-upgrade/`.
+
 ### Quick install from the tarball (script)
 
 Grab the `PiProxyGuard-vX.Y.Z-linux-arm64.tar.gz` asset from the [Releases](../../releases) page **onto the Pi**, then run the bundled installer:
@@ -274,12 +294,19 @@ Open `http://<pi>:5080/` and point your devices' HTTP/HTTPS proxy at `<pi>:3128`
    sudo usermod -aG proxy piproxyguard
    sudo mkdir -p /var/lib/piproxyguard
    sudo chown piproxyguard /var/lib/piproxyguard
-   sudo touch /etc/squid/blocked_domains.acl
-   sudo chown piproxyguard /etc/squid/blocked_domains.acl
+   sudo touch /etc/squid/blocked_domains.acl /etc/squid/tunnel_domains.acl
+   sudo chown piproxyguard /etc/squid/blocked_domains.acl /etc/squid/tunnel_domains.acl
    echo 'piproxyguard ALL=(root) NOPASSWD: /usr/sbin/squid -k reconfigure' | sudo tee /etc/sudoers.d/piproxyguard
    ```
 
-   Then set `"ReloadCommand": "sudo /usr/sbin/squid -k reconfigure"` in **both** the Worker's **and** the API's `appsettings.json`.
+   Then create `/etc/piproxyguard/appsettings.local.json` (read by both services):
+
+   ```json
+   {
+     "Blocklist": { "ReloadCommand": "sudo /usr/sbin/squid -k reconfigure" },
+     "Tunnel": { "ReloadCommand": "sudo /usr/sbin/squid -k reconfigure" }
+   }
+   ```
 
 4. **Install the systemd units**:
 
@@ -370,6 +397,13 @@ Point your devices' HTTP/HTTPS proxy at `<pi>:3128`.
 dotnet test                                       # 81 unit tests
 cd src/PiProxyGuard.Worker && dotnet run          # uses sample-logs/access.log, local sqlite + acl file
 cd src/PiProxyGuard.Api    && dotnet run          # http://localhost:5080/swagger
+```
+
+The `.deb` is tested in an arm64 Debian container with systemd and a real Squid (needs only Docker):
+
+```bash
+scripts/e2e-deb.sh                                            # build + fresh install, Debian 13
+BASE=bookworm FROM=./piproxyguard_2.0.0_arm64.deb scripts/e2e-deb.sh   # upgrade, Debian 12
 ```
 
 `appsettings.Development.json` in both projects points at local files, so nothing touches `/etc` or `/var` on a dev machine.

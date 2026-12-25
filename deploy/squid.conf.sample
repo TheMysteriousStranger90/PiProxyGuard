@@ -40,9 +40,5 @@ http_access deny all
 
 http_port 3128
 
-# --- Logging (native format is what PiProxyGuard parses) ---
-logformat squid %ts.%03tu %6tr %>a %Ss/%03>Hs %<st %rm %ru %[un %Sh/%<a %mt
+# --- Logging (the built-in native format is what PiProxyGuard parses) ---
 access_log /var/log/squid/access.log squid
-
-# Keep DNS lookups fast on a Pi
-dns_v4_first on
